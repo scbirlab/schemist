@@ -3,10 +3,9 @@ set -euox pipefail
 
 mkdir -p test/outputs
 
-cat test/data/AmpC_screen_table_2k.csv \
-| schemist convert \
+schemist convert test/data/AmpC_screen_table_2k.csv  \
     -f CSV \
-    -2 id hash smiles inchikey clogp mwt scaffold \
+    -2 id hash smiles selfies inchikey clogp mwt scaffold \
     -o test/outputs/test.csv
 
 head -n11 test/outputs/test.csv \

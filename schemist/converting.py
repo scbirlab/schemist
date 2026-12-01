@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING, Any
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from functools import lru_cache, wraps
+from inspect import Parameter, signature
 
 from carabiner import print_err
 from carabiner.cast import cast, flatten
@@ -22,12 +23,6 @@ from rdkit.Chem import (
     MolToInchiKey, 
     MolToSmiles,
 )
-from rdkit.Chem.Scaffolds.MurckoScaffold import MurckoScaffoldSmiles
-
-if TYPE_CHECKING:
-    from requests import Session
-else:
-    Session = Any
 
 from .cleaning import clean_mol, sanitize_smiles_to_mol, DEFAULT_PH
 from .rest_lookup import (
@@ -145,16 +140,14 @@ def _selfies2mol(s: str) -> Mol:
 
 @Converter(requires="mol", provides="clogp", vectorize=True)
 def _mol2clogp(
-    m: Mol,
-    **kwargs
+    m: Mol
 ) -> float:
     return Crippen.MolLogP(m)
 
 
 @Converter(requires="mol", provides="inchikey_nonstandard", vectorize=True)
 def _mol2nonstandard_inchikey(
-    m: Mol,
-    **kwargs
+    m: Mol
 ) -> str:
     return MolToInchiKey(
         m, 
@@ -164,8 +157,7 @@ def _mol2nonstandard_inchikey(
 
 @Converter(requires="inchikey_nonstandard", provides="hash", vectorize=True)
 def _inchikey2hash(
-    inchikey: str,
-    **kwargs
+    inchikey: str
 ) -> str:
     import nemony as nm
     return nm.hash(inchikey)
@@ -175,16 +167,14 @@ def _inchikey2hash(
 def _inchikey2id(
     inchikey: str, 
     n: int = 8,
-    prefix: str = "id:",
-    **kwargs
+    prefix: str = "id:"
 ) -> str:
     return f"{prefix}{str(int(_inchikey2hash(inchikey), 16))[:n]}"
 
 
 @Converter(requires="mol", provides="smiles", vectorize=True)
 def _mol2isomeric_canonical_smiles(
-    m: Mol,
-    **kwargs
+    m: Mol
 ) -> str:
     return MolToSmiles(
         m,
@@ -195,24 +185,21 @@ def _mol2isomeric_canonical_smiles(
 
 @Converter(requires="mol", provides="inchi", vectorize=True)
 def _mol2inchi(
-    m: Mol,
-    **kwargs
+    m: Mol
 ) -> str:
     return MolToInchi(m)
 
 
 @Converter(requires="mol", provides="inchikey", vectorize=True)
 def _mol2inchikey(
-    m: Mol,
-    **kwargs
+    m: Mol
 ) -> str:
     return MolToInchiKey(m)
 
 
 @Converter(requires="mol", provides="random_smiles", vectorize=True)
 def _mol2random_smiles(
-    m: Mol,
-    **kwargs
+    m: Mol
 ) -> str:
     return MolToSmiles(
         m,
@@ -223,8 +210,7 @@ def _mol2random_smiles(
 
 @Converter(requires="inchikey_nonstandard", provides="mnemonic", vectorize=True)
 def _inchikey2mnemonic(
-    inchikey: str,
-    **kwargs
+    inchikey: str
 ) -> str:
     import nemony as nm
     return nm.encode(inchikey)
@@ -232,32 +218,28 @@ def _inchikey2mnemonic(
 
 @Converter(requires="mol", provides="mwt", vectorize=True)
 def _mol2mwt(
-    m: Mol,
-    **kwargs
+    m: Mol
 ) -> float:
     return Descriptors.ExactMolWt(m)
 
 
 @Converter(requires="mol", provides="min_charge", vectorize=True)
 def _mol2min_charge(
-    m: Mol,
-    **kwargs
+    m: Mol
 ) -> float:
     return Descriptors.MinPartialCharge(m)
 
 
 @Converter(requires="mol", provides="max_charge", vectorize=True)
 def _mol2max_charge(
-    m: Mol,
-    **kwargs
+    m: Mol
 ) -> float:
     return Descriptors.MaxPartialCharge(m)
 
 
 @Converter(requires="mol", provides="tpsa", vectorize=True)
 def _mol2tpsa(
-    m: Mol,
-    **kwargs
+    m: Mol
 ) -> float:
     return rdMolDescriptors.CalcTPSA(m)
 
@@ -265,7 +247,6 @@ def _mol2tpsa(
 @Converter(requires="inchikey", provides=("pubchem_id", "pubchem_name"), skip_cache=True)
 def _inchikey2pubchem(
     inchikey: StrOrIterable,
-    session: Session | None = None,
     chunksize: int = 16
 ) -> list[dict[str, None | int | str]]:
     inchikeys = cast(inchikey, to=list)
@@ -284,10 +265,8 @@ def _inchikey2pubchem(
 
 @Converter(requires=("pubchem_id", "pubchem_name"), provides="pubchem_id", skip_cache=True)
 def _inchikey2pubchem_id(
-    d: Iterable[Mapping[str, str]],
-    **kwargs
+    d: Iterable[Mapping[str, str]]
 ) -> OptionalStrOrIterable:
-
     return flatten([
         val['pubchem_id'] 
         for val in d
@@ -296,8 +275,7 @@ def _inchikey2pubchem_id(
 
 @Converter(requires=("pubchem_id", "pubchem_name"), provides="pubchem_name", skip_cache=True)
 def _inchikey2pubchem_name(
-    d: Iterable[Mapping[str, str]],
-    **kwargs
+    d: Iterable[Mapping[str, str]]
 ) -> OptionalStrOrIterable:
     return flatten([
         val['pubchem_name'] 
@@ -307,9 +285,7 @@ def _inchikey2pubchem_name(
 
 @Converter(requires="inchikey", provides="chembl", vectorize=True)
 def _inchikey2chembl_id(
-    inchikey: StrOrIterable,
-    session: Session | None = None,
-    **kwargs
+    inchikey: StrOrIterable
 ) -> OptionalStrOrIterable:
     chembl_ids = [
         val["chembl_id"] 
@@ -320,22 +296,17 @@ def _inchikey2chembl_id(
 
 @Converter(requires="inchikey", provides="cactus_name", vectorize=True)
 def _inchikey2cactus_name(
-    inchikey: StrOrIterable,
-    session: Session | None = None,
-    **kwargs
+    inchikey: StrOrIterable
 ) -> OptionalStrOrIterable:
-    return _lookup_cactus_name(
-        inchikey, 
-        session=session,
-    )
+    return _lookup_cactus_name(inchikey)
 
 
 @Converter(requires="mol", provides="scaffold", vectorize=True)
 def _mol2scaffold(
     m: Mol,
-    achiral: bool = False,
-    **kwargs,
+    achiral: bool = False
 ) -> str:
+    from rdkit.Chem.Scaffolds.MurckoScaffold import MurckoScaffoldSmiles
     return MurckoScaffoldSmiles(
         mol=m, 
         includeChirality=not achiral,
@@ -344,8 +315,7 @@ def _mol2scaffold(
 
 @Converter(requires="smiles", provides="selfies", vectorize=True)
 def _mol2selfies(
-    smiles: StrOrIterable,
-    **kwargs
+    smiles: StrOrIterable
 ) -> str:
     import selfies as sf
     s = sf.encoder(smiles)
@@ -403,6 +373,20 @@ def _find_path(source: str, target: str) -> list[tuple[str, str]]:
     return path[::-1]
 
 
+def _accepted_kwargs(fn: Callable, kwargs: Mapping) -> dict:
+    """Keep only the keyword arguments that ``fn`` can take.
+
+    ``signature`` follows ``__wrapped__`` back through the cache, error and
+    vectorize wrappers to the original function. Functions with ``**kwargs``
+    accept everything.
+
+    """
+    params = signature(fn).parameters
+    if any(p.kind is Parameter.VAR_KEYWORD for p in params.values()):
+        return dict(kwargs)
+    return {k: v for k, v in kwargs.items() if k in params}
+
+
 def _x2x0(
     x: Iterable,
     input_representation: str = "smiles",
@@ -410,7 +394,8 @@ def _x2x0(
     **kwargs
 ):
     for edge in _find_path(input_representation, output_representation):
-        x = CONVERTER_REGISTRY[edge](x, **kwargs)
+        fn = CONVERTER_REGISTRY[edge]
+        x = fn(x, **_accepted_kwargs(fn, kwargs))
     return x
 
 
