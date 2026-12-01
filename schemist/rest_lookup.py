@@ -1,19 +1,9 @@
 """Tools for querying PubChem."""
 
-from collections.abc import Iterable
-from time import sleep
-
-from carabiner import print_err
-from carabiner.cast import cast
-from carabiner.decorators import vectorize
-from requests import Response, Session
+from requests import Response
 
 from .http import api_get
 from .typing import StrOrIterable
-
-_PUBCHEM_URL = "https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/inchikey/{inchikey}/property/{get}/{format}"
-_CACTUS_URL = "https://cactus.nci.nih.gov/chemical/structure/{inchikey}/{get}"
-_CHEMBL_URL = "https://www.ebi.ac.uk/chembl/api/data"
 
 _OVERLOAD_CODES = {500, 501, 503, 504}
 
@@ -82,13 +72,14 @@ def _inchikey2chembl_id(
         return [{"chembl_id": result} for result in results]
 
 
-@vectorize
 @api_get(
     url="https://cactus.nci.nih.gov/chemical/structure/{query}/names",
-    allow_error=True,
+    allow_error=False,
 )
 def _inchikey2cactus_name(
     query, 
     r: Response
 ):
+    if r.status_code != 200:
+        return None
     return r.text.split('\n')[0].casefold()
