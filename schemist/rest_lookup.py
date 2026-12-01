@@ -18,21 +18,6 @@ _CHEMBL_URL = "https://www.ebi.ac.uk/chembl/api/data"
 _OVERLOAD_CODES = {500, 501, 503, 504}
 
 
-def _url_request(
-    inchikeys: StrOrIterable,
-    url: str,
-    session: Session | None = None, 
-    **kwargs
-) -> Response:
-
-    if session is None:
-        session = Session()
-
-    inchikeys = cast(inchikeys, to=list)
-
-    return session.get(url.format(inchikey=','.join(inchikeys), **kwargs))
-
-
 @api_get(
     url="https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/inchikey/{query}/property/Title,InchiKey/json",
     allow_error=True,
@@ -58,7 +43,7 @@ def _inchikey2pubchem_name_id(
             name = this_result.get('Title')
             results.append({
                 "pubchem_name": name.casefold() if name else None, 
-                "pubchem_id": this_result.get('CID'),
+                "pubchem_id": f"CID:{int(this_result.get('CID'))}",
             })
         else:
             results.append(defaults)
@@ -98,32 +83,12 @@ def _inchikey2chembl_id(
 
 
 @vectorize
+@api_get(
+    url="https://cactus.nci.nih.gov/chemical/structure/{query}/names",
+    allow_error=True,
+)
 def _inchikey2cactus_name(
-    inchikeys: str, 
-    session: Session | None = None, 
-    counter: int = 0, 
-    max_tries: int = 10,
+    query, 
+    r: Response
 ):
-
-    r = _url_request(
-        inchikeys, 
-        url=_CACTUS_URL, 
-        session=session, 
-        get="names",
-    )
-
-    if r.status_code == 200:
-        return r.text.split('\n')[0].casefold()
-
-    elif r.status_code in _OVERLOAD_CODES and counter < max_tries:
-        sleep(1.)
-        return _inchikey2cactus_name(
-            inchikeys, 
-            session=session, 
-            counter=counter + 1, 
-            max_tries=max_tries,
-        )
-
-    else:
-        print_err(f'Cactus: InchiKey {",".join(inchikeys)} gave status {r.status_code}')
-        return None
+    return r.text.split('\n')[0].casefold()

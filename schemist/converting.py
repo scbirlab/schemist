@@ -41,8 +41,8 @@ CONVERTER_REGISTRY: dict[tuple[str,...], Callable] = {}
 
 @dataclass(frozen=True)
 class Converter:
-    requires: str | tuple[str]
-    provides: str | tuple[str]
+    requires: str | tuple[str, ...]
+    provides: str | tuple[str, ...]
     vectorize: bool = False
     raise_errors: bool = False
     skip_cache: bool = False
@@ -268,11 +268,17 @@ def _inchikey2pubchem(
     session: Session | None = None,
     chunksize: int = 16
 ) -> list[dict[str, None | int | str]]:
-    pubchem_ids = []
-    for _inchikeys in batched(cast(inchikey, to=list), chunksize):
-        pubchem_ids += _inchikey2pubchem_name_id(
-            ",".join(map(str, _inchikeys)),
-        )
+    inchikeys = cast(inchikey, to=list)
+    results = [
+        {"pubchem_id": None, "pubchem_name": None} 
+        for _ in inchikeys
+    ]
+    # only look up real keys, but keep results aligned with the input
+    valid = [(i, key) for i, key in enumerate(inchikeys) if key is not None]
+    for _inchikeys in batched(valid, chunksize):
+        found = _inchikey2pubchem_name_id(",".join(str(key) for _, key in chunk))
+        for (i, _), val in zip(chunk, found):
+            results[i] = val
     return pubchem_ids
 
 

@@ -12,7 +12,7 @@ cat test/data/AmpC_screen_table_2k.csv \
 head -n11 test/outputs/test.csv \
 | schemist convert \
     -f CSV \
-    -2 chembl \
+    -2 chembl cactus_name \
     -o test/outputs/test-pubchem.csv
 
 head -n201 test/outputs/test.csv \
