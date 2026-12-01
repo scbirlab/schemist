@@ -336,7 +336,7 @@ def _chembl2smiles(
     **kwargs
 ) -> list[dict[str, None | int | str]]:
     ids = cast(chembl, to=list)
-
+    results = []
     # only look up real keys, but keep results aligned with the input
     valid = [(i, key) for i, key in enumerate(ids) if key is not None]
     for chunk in batched(valid, chunksize):
