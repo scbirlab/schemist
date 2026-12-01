@@ -71,7 +71,9 @@ def _name2smiles(
     opsin_smiles = _name2opsin_smiles(query)
     if opsin_smiles is not None:
         return opsin_smiles
+        
     return _name2opsin_smiles(normed_name)
+
 
 @api_get(
     url="https://www.ebi.ac.uk/unichem/api/v1/compounds",
@@ -136,10 +138,13 @@ def _name2cactus_smiles(
     url="https://www.ebi.ac.uk/opsin/ws/{query}.smi",
     allow_error=False,
 )
-def _name2cactus_opsin(
+def _name2opsin_smiles(
     query,
     r: Response
 ):
     if r.status_code != 200:
+        return None
+    t = r.text
+    if t.startswith("OPSIN has failed to process the following request"):
         return None
     return r.text.splitlines()[0]
