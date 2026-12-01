@@ -99,9 +99,18 @@ def converter(
         protonation_pH=protonation_pH,
         **options,
     )
-    converted = {f"{prefix}{conversion_name}": cast(conversion, to=list) 
-                 for conversion_name, conversion in converters.items()}
-    df = df.assign(**converted)
+    none_col = [None] * df.shape[0]
+    converted = {
+        f"{prefix}{conversion_name}": cast(conversion, to=list)
+        if conversion is not None else none_col
+        for conversion_name, conversion in converters.items()
+    }
+    try:
+        df = df.assign(**converted)
+    except ValueError as e:
+        print(converted)
+        print({k: len(v) for k, v in converted.items()})
+        raise e
     tallied = [f"{prefix}{name}" for name in output_representation]
 
     return  _get_error_tally(df, tallied), df
@@ -291,8 +300,10 @@ def reactor(df: DataFrame,
 
     column_values = _get_column_values(df, column)
 
-    new_columns = {f"{prefix}{col}": list(_reactor(strings=column_values, *args, **kwargs))
-                   for col, _reactor in reactors.items()}
+    new_columns = {
+        f"{prefix}{col}": list(_reactor(strings=column_values, *args, **kwargs))
+        for col, _reactor in reactors.items()
+    }
     
     df = df.assign(**new_columns)
     

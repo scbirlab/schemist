@@ -184,7 +184,7 @@ def _rdkit3d_descriptor_keys() -> tuple[str, ...]:
     return tuple(sorted(d))
 
 
-SMILES_TO_3D_CACHE_SIZE: int = 491_520  # ~1 kB per entry, so ~500 MB when full
+SMILES_TO_3D_CACHE_SIZE: int = 49_152  # ~1 kB per entry, so ~50 MB when full
 
 
 def _resolve_n_conformers(
@@ -495,13 +495,14 @@ def _fast_fingerprint(
 @_convert_input_to_smiles
 def calculate_fingerprints(
     strings: StrOrIterable, 
-    fp_type: str = 'morgan',
     radius: int = 2,
-    chiral: bool = True, 
+    *args,
+    achiral: bool = False, 
     on_bits: bool = True,
+    fp_type: str = "morgan",
     return_dataframe: bool = False,
-    *args, **kwargs
-) -> DataFrame | tuple[NDArray, NDArray]:
+    **kwargs
+) -> DataFrame | tuple[NDArray, ...]:
     
     """Calculate the binary fingerprint of string representation(s).
 
@@ -567,7 +568,7 @@ def calculate_fingerprints(
     
     fp_generator = generator_class(
         radius=radius, 
-        includeChirality=chiral,
+        includeChirality=not achiral,
     )
     try:
         fp_size = fp_generator.GetOptions().fpSize
@@ -635,10 +636,10 @@ _FEATURE_CALCULATORS = {
 
 def calculate_feature(
     feature_type: str | Iterable[str] | None = "all",
-    return_dataframe: bool = False,
     *args, 
+    return_dataframe: bool = False,
     **kwargs
-) -> DataFrame | tuple[NDArray, NDArray]:
+) -> DataFrame | tuple[NDArray, ...]:
     
     """Calculate the binary fingerprint or descriptor vector of string representation(s).
     
@@ -657,7 +658,10 @@ def calculate_feature(
     if feature_type == "all":
         feature_type = list(_FEATURE_CALCULATORS)
     feature_type = cast(feature_type, to=list)
-    featurizers = {_type: _FEATURE_CALCULATORS[_type] for _type in feature_type}
+    featurizers = {
+        _type: _FEATURE_CALCULATORS[_type] 
+        for _type in feature_type
+    }
     dfs = {
         _type: fn(
             *args, 

@@ -29,6 +29,7 @@ dependencies = [
   "nemony>=0.0.2",
   "numpy",
   "pandas",
+  "platformdirs",
   "rdkit>=2026.09.1",
   "requests>=2.34",
   "selfies>=2.0",

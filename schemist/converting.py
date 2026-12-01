@@ -1,16 +1,14 @@
 """Converting between chemical representation formats."""
 
-from typing import TYPE_CHECKING, Any, Optional, Union
+from typing import TYPE_CHECKING, Any
 from collections.abc import Callable, Iterable
-from functools import wraps
+from dataclasses import dataclass, field
+from functools import lru_cache, wraps
 
 from carabiner import print_err
 from carabiner.cast import cast, flatten
 from carabiner.decorators import return_none_on_error, vectorize
 from carabiner.itertools import batched
-
-# from datamol import sanitize_smiles
-import nemony as nm
 
 from rdkit.Chem import (
     Crippen, 
@@ -26,28 +24,57 @@ from rdkit.Chem import (
 )
 from rdkit.Chem.Scaffolds.MurckoScaffold import MurckoScaffoldSmiles
 
-import selfies as sf
-
 if TYPE_CHECKING:
     from requests import Session
 else:
     Session = Any
 
-from .cleaning import clean_mol, sanitize_smiles_to_mol
-from .rest_lookup import _inchikey2pubchem_name_id, _inchikey2cactus_name
+from .cleaning import clean_mol, sanitize_smiles_to_mol, DEFAULT_PH
+from .rest_lookup import _inchikey2pubchem_name_id, _inchikey2cactus_name as _lookup_cactus_name
 from .typing import StrOrIterable, OptionalStrOrIterable, OptionalMol, OptionalMolOrIterable, MolOrIterable
 
-@vectorize
-@return_none_on_error
-def _seq2mol(s: str) -> OptionalMol:
+CONVERTER_REGISTRY: dict[tuple[str,...], Callable] = {}
 
+@dataclass(frozen=True)
+class Converter:
+    requires: str
+    provides: str
+    vectorize: bool = False
+    raise_errors: bool = False
+    skip_cache: bool = False
+    cache_size: int = 1_000
+    _fn: Callable = field(init=False, default=None)
+
+    def _set_fn(self, fn: Callable)  -> "Converter":
+        if not self.skip_cache:
+            fn = lru_cache(maxsize=self.cache_size)(fn)
+        if not self.raise_errors:
+            fn = return_none_on_error(fn)
+        if self.vectorize:
+            fn = vectorize(fn)
+        object.__setattr__(self, "_fn", fn)
+        key = (self.requires.casefold(), self.provides.casefold())
+        if not key in CONVERTER_REGISTRY:
+            CONVERTER_REGISTRY[key] = fn
+        else:
+            raise ValueError(f"Path {key} already in converter registry!")
+        return self
+    
+    def __call__(self, *args, **kwargs):
+        if self._fn is None and callable(args[0]):
+            return self._set_fn(args[0])
+        else:
+            return self._fn(*args, **kwargs)
+
+
+
+@Converter(requires="seq", provides="mol", vectorize=True)
+def _seq2mol(s: str) -> OptionalMol:
     return MolFromSequence(s, sanitize=True)
 
 
-@vectorize
-@return_none_on_error
+@Converter(requires="helm", provides="mol", vectorize=True)
 def _helm2mol(s: str) -> OptionalMol:
-
     return MolFromHELM(s, sanitize=True)
 
 
@@ -58,9 +85,7 @@ def mini_helm2helm(s: str) -> list[str]:
     between_sq_brackets = False
 
     for letter in s:
-
         if letter.islower() and not between_sq_brackets:
-
             letter = f"[d{letter.upper()}]"
 
         token += letter
@@ -77,290 +102,321 @@ def mini_helm2helm(s: str) -> list[str]:
     return "PEPTIDE1{{{inner_helm}}}$$$$".format(inner_helm='.'.join(new_s))
 
 
-@vectorize  
-@return_none_on_error
+@Converter(requires="minihelm", provides="mol", vectorize=True)
 def _mini_helm2mol(s: str) -> Mol:
-
     s = mini_helm2helm(s)
-
     return MolFromHELM(s, sanitize=True)
 
 
-@vectorize
-@return_none_on_error
+@Converter(requires="inchi", provides="mol", vectorize=True)
 def _inchi2mol(s: str) -> Mol:
+    return MolFromInchi(
+        s, 
+        sanitize=True, 
+        removeHs=True,
+    )
 
-    return MolFromInchi(s, 
-                        sanitize=True, 
-                        removeHs=True)
+_smiles2mol = Converter(requires="smiles", provides="mol", vectorize=True)(sanitize_smiles_to_mol)
 
-
-# @vectorize
-# @return_none_on_error
-# def _smiles2mol(s: str) -> Mol:
-
-#     return sanitize_smiles_to_mol(s)
-_smiles2mol = vectorize(return_none_on_error(sanitize_smiles_to_mol))
-
-@vectorize
-@return_none_on_error
+@Converter(requires="selfies", provides="mol", vectorize=True)
 def _selfies2mol(s: str) -> Mol:
-
+    import selfies as sf
     return sanitize_smiles_to_mol(sf.decoder(s))
 
 
-@vectorize
-@return_none_on_error
-def _mol2clogp(m: Mol,
-               **kwargs) -> float:
-
+@Converter(requires="mol", provides="clogp", vectorize=True)
+def _mol2clogp(
+    m: Mol,
+    **kwargs
+) -> float:
     return Crippen.MolLogP(m)
 
 
-@vectorize
-@return_none_on_error
-def _mol2nonstandard_inchikey(m: Mol,
-                              **kwargs) -> str:
-
-    return MolToInchiKey(m, 
-                         options="/FixedH /SUU /RecMet /KET /15T")
-
-
-@vectorize
-@return_none_on_error
-def _mol2hash(m: Mol,
-              **kwargs) -> str:
-
-    nonstandard_inchikey = _mol2nonstandard_inchikey(m)
-
-    return nm.hash(nonstandard_inchikey)
+@Converter(requires="mol", provides="inchikey_nonstandard", vectorize=True)
+def _mol2nonstandard_inchikey(
+    m: Mol,
+    **kwargs
+) -> str:
+    return MolToInchiKey(
+        m, 
+        options="/FixedH /SUU /RecMet /KET /15T",
+    )
 
 
-@vectorize
-@return_none_on_error
-def _mol2id(m: Mol, 
-            n: int = 8,
-            prefix: str = '',
-            **kwargs) -> str:
-
-    return prefix + str(int(_mol2hash(m), 16))[:n]
-
-
-@vectorize
-@return_none_on_error
-def _mol2isomeric_canonical_smiles(m: Mol,
-                                   **kwargs) -> str:
-
-    return MolToSmiles(m,
-                       isomericSmiles=True,
-                       canonical=True)
+@Converter(requires="inchikey_nonstandard", provides="hash", vectorize=True)
+def _inchikey2hash(
+    inchikey: str,
+    **kwargs
+) -> str:
+    import nemony as nm
+    return nm.hash(inchikey)
 
 
-@vectorize
-@return_none_on_error
-def _mol2inchi(m: Mol,
-               **kwargs) -> str:
+@Converter(requires="inchikey_nonstandard", provides="id", vectorize=True)
+def _inchikey2id(
+    inchikey: str, 
+    n: int = 8,
+    prefix: str = "id:",
+    **kwargs
+) -> str:
+    return f"{prefix}{str(int(_inchikey2hash(inchikey), 16))[:n]}"
 
+
+@Converter(requires="mol", provides="smiles", vectorize=True)
+def _mol2isomeric_canonical_smiles(
+    m: Mol,
+    **kwargs
+) -> str:
+    return MolToSmiles(
+        m,
+        isomericSmiles=True,
+        canonical=True,
+    )
+
+
+@Converter(requires="mol", provides="inchi", vectorize=True)
+def _mol2inchi(
+    m: Mol,
+    **kwargs
+) -> str:
     return MolToInchi(m)
 
 
-@vectorize
-@return_none_on_error
-def _mol2inchikey(m: Mol,
-                  **kwargs) -> str:
-
+@Converter(requires="mol", provides="inchikey", vectorize=True)
+def _mol2inchikey(
+    m: Mol,
+    **kwargs
+) -> str:
     return MolToInchiKey(m)
 
 
-@vectorize
-@return_none_on_error
-def _mol2random_smiles(m: Mol,
-                       **kwargs) -> str:
-
-    return MolToSmiles(m,
-                       isomericSmiles=True,
-                       doRandom=True)
-
-
-@vectorize
-@return_none_on_error
-def _mol2mnemonic(m: Mol,
-                  **kwargs) -> str:
-
-    nonstandard_inchikey = _mol2nonstandard_inchikey(m)
-
-    return nm.encode(nonstandard_inchikey)
+@Converter(requires="mol", provides="random_smiles", vectorize=True)
+def _mol2random_smiles(
+    m: Mol,
+    **kwargs
+) -> str:
+    return MolToSmiles(
+        m,
+        isomericSmiles=True,
+        doRandom=True,
+    )
 
 
-@vectorize
-@return_none_on_error
-def _mol2mwt(m: Mol,
-             **kwargs) -> float:
+@Converter(requires="inchikey", provides="mnemonic", vectorize=True)
+def _inchikey2mnemonic(
+    inchikey: str,
+    **kwargs
+) -> str:
+    return nm.encode(inchikey)
 
+
+@Converter(requires="mol", provides="mwt", vectorize=True)
+def _mol2mwt(
+    m: Mol,
+    **kwargs
+) -> float:
     return Descriptors.ExactMolWt(m)
 
 
-@vectorize
-@return_none_on_error
-def _mol2min_charge(m: Mol,
-                    **kwargs) -> float:
-
+@Converter(requires="mol", provides="min_charge", vectorize=True)
+def _mol2min_charge(
+    m: Mol,
+    **kwargs
+) -> float:
     return Descriptors.MinPartialCharge(m)
 
 
-@vectorize
-@return_none_on_error
-def _mol2max_charge(m: Mol,
-                    **kwargs) -> float:
-
+@Converter(requires="mol", provides="max_charge", vectorize=True)
+def _mol2max_charge(
+    m: Mol,
+    **kwargs
+) -> float:
     return Descriptors.MaxPartialCharge(m)
 
 
-@vectorize
-@return_none_on_error
-def _mol2tpsa(m: Mol,
-              **kwargs) -> float:
-
+@Converter(requires="mol", provides="tpsa", vectorize=True)
+def _mol2tpsa(
+    m: Mol,
+    **kwargs
+) -> float:
     return rdMolDescriptors.CalcTPSA(m)
 
 
-def _mol2pubchem(
-    m: MolOrIterable,
+def _inchikey2pubchem(
+    inchikey: StrOrIterable,
     session: Session | None = None,
     chunksize: int = 16
 ) -> list[dict[str, None | int | str]]:
-    
-    inchikeys = cast(_mol2inchikey(m), to=list)
     pubchem_ids = []
-
-    for _inchikeys in batched(inchikeys, chunksize):
+    for _inchikeys in batched(cast(inchikey, to=list), chunksize):
         pubchem_ids += _inchikey2pubchem_name_id(
             _inchikeys,
         )
-
     return pubchem_ids
 
 
-@return_none_on_error
-def _mol2pubchem_id(
-    m: MolOrIterable,
+@Converter(requires="inchikey", provides="pubchem_id")
+def _inchikey2pubchem_id(
+    inchikey: StrOrIterable,
     session: Session | None = None,
     chunksize: int = 32,
     **kwargs
 ) -> str | list[str]:
 
-    return flatten([val['pubchem_id'] 
-                     for val in _mol2pubchem(m, 
-                                             session=session, 
-                                             chunksize=chunksize)])
+    return flatten([
+        val['pubchem_id'] 
+        for val in _inchikey2pubchem(
+            inchikey, 
+            session=session, 
+            chunksize=chunksize,
+        )
+    ])
 
 
-@return_none_on_error
-def _mol2pubchem_name(
-    m: MolOrIterable,
+@Converter(requires="inchikey", provides="pubchem_name")
+def _inchikey2pubchem_name(
+    inchikey: StrOrIterable,
     session: Session | None = None,
     chunksize: int = 32,
     **kwargs
 ) -> str | list[str]:
     return flatten([
         val['pubchem_name'] 
-        for val in _mol2pubchem(
-            m, 
+        for val in _inchikey2pubchem(
+            inchikey, 
             session=session, 
             chunksize=chunksize,
         )
     ])
 
-@return_none_on_error
-def _mol2cactus_name(
-    m: MolOrIterable,
+
+@Converter(requires="inchikey", provides="chembl", vectorize=True)
+def _inchikey2chembl_id(
+    inchikey: StrOrIterable,
     session: Session | None = None,
     **kwargs
 ) -> str | list[str]:
-    return _inchikey2cactus_name(
-        _mol2inchikey(m), 
+    return flatten(_inchikey2chembl_id(
+        inchikey, 
+        session=session,
+    ))
+
+
+@Converter(requires="inchikey", provides="cactus_name", vectorize=True)
+def _inchikey2cactus_name(
+    inchikey: StrOrIterable,
+    session: Session | None = None,
+    **kwargs
+) -> str | list[str]:
+    return _lookup_cactus_name(
+        inchikey, 
         session=session,
     )
 
 
-@vectorize
-@return_none_on_error
+@Converter(requires="mol", provides="scaffold", vectorize=True)
 def _mol2scaffold(
     m: Mol,
-    chiral: bool = True,
+    achiral: bool = False,
     **kwargs,
 ) -> str:
     return MurckoScaffoldSmiles(
         mol=m, 
-        includeChirality=chiral,
+        includeChirality=not achiral,
     )
 
 
-@vectorize
-@return_none_on_error
-def _mol2selfies(m: Mol,
-                 **kwargs) -> str:
-    s = sf.encoder(_mol2isomeric_canonical_smiles(m))
+@Converter(requires="smiles", provides="selfies", vectorize=True)
+def _mol2selfies(
+    smiles: StrOrIterable,
+    **kwargs
+) -> str:
+    import selfies as sf
+    s = sf.encoder(smiles)
     return s if s != -1 else None
 
 
-_TO_FUNCTIONS = {
-    "smiles": _mol2isomeric_canonical_smiles,
-    "selfies": _mol2selfies,
-    "inchi": _mol2inchi,
-    "inchikey": _mol2inchikey,
-    "nonstandard_inchikey": _mol2nonstandard_inchikey,
-    "hash": _mol2hash,
-    "mnemonic": _mol2mnemonic, 
-    "id": _mol2id,
-    "scaffold": _mol2scaffold,
-    "permuted_smiles": _mol2random_smiles,
-    "pubchem_id": _mol2pubchem_id,
-    "pubchem_name": _mol2pubchem_name, 
-    "cactus_name": _mol2cactus_name,
-    "clogp": _mol2clogp,
-    "tpsa": _mol2tpsa,
-    "mwt": _mol2mwt,
-    "min_charge": _mol2min_charge,
-    "max_charge": _mol2max_charge,
-}
+_TO_FUNCTIONS: tuple[str,...] = tuple(to for _, to in CONVERTER_REGISTRY)
+_FROM_FUNCTIONS: tuple[str,...] = tuple(frm for frm, _ in CONVERTER_REGISTRY)
 
-_FROM_FUNCTIONS = {
-    "smiles": _smiles2mol,
-    "selfies": _selfies2mol,
-    "inchi": _inchi2mol,
-    "aa_seq": _seq2mol,
-    "helm": _helm2mol,
-    "minihelm": _mini_helm2mol,
-}
+
+def _find_path(source: str, target: str) -> list[tuple[str, str]]:
+    """Shortest chain of registered conversions from ``source`` to ``target``.
+
+    Breadth-first search where each ``(requires, provides)`` key in
+    ``CONVERTER_REGISTRY`` is a directed edge. Ties are broken by registration
+    order. Returns the edges to apply, in order; empty if ``source == target``.
+
+    """
+    source = source.casefold()
+    target = target.casefold()
+    came_from: dict[str, str | None] = {source: None}
+    frontier = [source]
+    while frontier and target not in came_from:
+        next_frontier = []
+        for node in frontier:
+            for requires, provides in CONVERTER_REGISTRY:
+                if requires == node and provides not in came_from:
+                    came_from[provides] = node
+                    next_frontier.append(provides)
+        frontier = next_frontier
+
+    if target not in came_from:
+        raise NotImplementedError(
+            f"No method to convert {source!r} to {target!r}. "
+            f"Reachable from {source!r}: {sorted(came_from)}"
+        )
+
+    path = []
+    node = target
+    while came_from[node] is not None:
+        path.append((came_from[node], node))
+        node = came_from[node]
+    return path[::-1]
+
+
+def _x2x0(
+    x: Iterable,
+    input_representation: str = "smiles",
+    output_representation: str = "smiles",
+    **kwargs
+):
+    for edge in _find_path(input_representation, output_representation):
+        x = CONVERTER_REGISTRY[edge](x, **kwargs)
+    return x
 
 
 def _x2mol(
     strings: StrOrIterable,
-    input_representation: str = 'smiles'
+    input_representation: str = "smiles"
 ) -> OptionalMolOrIterable:
-    from_function = _FROM_FUNCTIONS[input_representation.casefold()]
-    return from_function(strings)
+    return _x2x0(
+        strings,
+        input_representation=input_representation,
+    )
 
 
 def _mol2x(
-    mols: Union[Iterable[Mol], Mol],
-    output_representation: str = 'smiles',
+    mols: MolOrIterable,
+    output_representation: str = "smiles",
     **kwargs
 ) -> OptionalStrOrIterable:
-    to_function = _TO_FUNCTIONS[output_representation.casefold()]
-    return to_function(mols, **kwargs)
+    return _x2x0(
+        mols,
+        output_representation=output_representation,
+        **kwargs,
+    )
 
 
 def convert_string_representation(
-    strings: Iterable[str] | str,
-    input_representation: str = 'smiles', 
-    output_representation: Iterable[str] | str = 'smiles', 
+    strings: StrOrIterable,
+    input_representation: str = "smiles", 
+    output_representation: StrOrIterable = "smiles", 
     skip_desalt: bool = False,
     return_all_fragments: bool = False,
     keep_H: bool = False,
     protonate: bool = False,
-    protonation_pH: float = 6.7,
+    protonation_pH: float = DEFAULT_PH,
     **kwargs
 ) -> OptionalStrOrIterable | dict[str, OptionalStrOrIterable]:
     
@@ -446,15 +502,16 @@ def _convert_input_to_smiles(f: Callable) -> Callable:
 
     @wraps(f)
     def _f(
-        strings: Union[Iterable[str], str], 
-        input_representation: str = 'smiles',
-        *args, **kwargs
-    ) -> Union[str, None, Iterable[Union[str, None]]]:
+        strings: StrOrIterable,
+        *args,
+        input_representation: str = "smiles",
+        **kwargs
+    ) -> OptionalStrOrIterable:
         
         smiles = convert_string_representation(
             cast(strings, to=list), 
-            output_representation='smiles', 
-            input_representation=input_representation
+            input_representation=input_representation,
+            output_representation="smiles", 
         )
         return f(strings=smiles, *args, **kwargs)
 

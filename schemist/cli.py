@@ -356,12 +356,14 @@ def main() -> None:
                        default=None,
                        type=str,
                        help='Prefix to add to new column name. Default: no prefix')
-    to = CLIOption('--to', '-2', 
-                       type=str,
-                       default='SMILES',
-                       nargs='*',
-                       choices=upper_and_lower(_TO_FUNCTIONS),
-                       help='Format to convert to.')
+    to = CLIOption(
+        '--to', '-2', 
+        type=str,
+        default='SMILES',
+        nargs='*',
+        choices=upper_and_lower(_TO_FUNCTIONS),
+        help='Format to convert to.',
+    )
     options = CLIOption('--options', '-x', 
                        type=str,
                        default=None,
