@@ -47,6 +47,7 @@ def _inchikey2pubchem_name_id(
         "type": "inchikey",
     },
     query_key="compound",
+    method="POST",
     allow_error=True,
 )
 def _inchikey2chembl_id(

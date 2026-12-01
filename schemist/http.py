@@ -27,7 +27,8 @@ def api_get(
     cache_dir: str = CACHE_DIR,
     cache_subdir: str | None = None,
     skip_cache: bool = False,
-    allow_error: bool = False
+    allow_error: bool = False,
+    method: str = "GET"
 ) -> Callable[[str | None, dict | None], None]:
     default_params = default_params or {}
     url0 = url
@@ -62,7 +63,10 @@ def api_get(
                 message=f"Downloading from '{url}' with the following parameters"
             )
         try:
-            r = requests.get(url, params=params, headers=headers)
+            if method.upper() == "GET":
+                r = requests.get(url, params=params, headers=headers)
+            else:  # e.g. POST: the parameters are sent as the JSON body
+                r = requests.request(method, url, json=params, headers=headers)
         except (
             requests.exceptions.ConnectionError,
             requests.exceptions.Timeout,
