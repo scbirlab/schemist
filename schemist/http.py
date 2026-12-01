@@ -102,7 +102,7 @@ def api_get(
                 retry_after = r.headers.get("Retry-After")
                 try:
                     next_wait = float(retry_after)
-                except ValueError:
+                except (ValueError, TypeError):
                     next_wait = wait * 2.
             else:
                 retry_after = None

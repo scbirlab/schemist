@@ -4,6 +4,7 @@ from requests import Response
 
 from .http import api_get
 from .typing import StrOrIterable
+from .utils import norm_name
 
 _OVERLOAD_CODES = {500, 501, 503, 504}
 
@@ -38,6 +39,31 @@ def _inchikey2pubchem_name_id(
         else:
             results.append(defaults)
     return results
+
+
+
+@api_get(
+    url="https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/name/{query}/property/IsomericSMILES,Title/json",
+    allow_error=True,
+)
+def _name2smiles(
+    query, 
+    r: Response
+) -> str | None:
+    j = r.json()
+    if not "Fault" in j:    
+        compounds = j["PropertyTable"]["Properties"]
+        if len(compounds) > 0:
+            return compounds[0].get('SMILES')
+    
+    normed_name = norm_name(query)
+    if normed_name != query:
+        return _name2smiles(normed_name)
+    
+    cactus_smiles = _name2cactus_smiles(query)
+    if cactus_smiles is not None:
+        return cactus_smiles
+    return  _name2cactus_smiles(normed_name)
 
 
 @api_get(
@@ -83,4 +109,17 @@ def _inchikey2cactus_name(
 ):
     if r.status_code != 200:
         return None
-    return r.text.split('\n')[0].casefold()
+    return r.text.splitlines()[0].casefold()
+
+
+@api_get(
+    url="https://cactus.nci.nih.gov/chemical/structure/{query}/smiles",
+    allow_error=False,
+)
+def _name2cactus_smiles(
+    query,
+    r: Response
+):
+    if r.status_code != 200:
+        return None
+    return r.text.splitlines()[0]

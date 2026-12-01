@@ -5,6 +5,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from functools import lru_cache, wraps
 from inspect import Parameter, signature
+from urllib.parse import quote
 
 from carabiner import print_err
 from carabiner.cast import cast, flatten
@@ -28,7 +29,8 @@ from .cleaning import clean_mol, sanitize_smiles_to_mol, DEFAULT_PH
 from .rest_lookup import (
     _inchikey2pubchem_name_id, 
     _inchikey2cactus_name as _lookup_cactus_name,
-    _inchikey2chembl_id as _lookup_chembl_id
+    _inchikey2chembl_id as _lookup_chembl_id,
+    _name2smiles as _lookup_name_smiles
 )
 from .typing import StrOrIterable, OptionalStrOrIterable, OptionalMol, OptionalMolOrIterable, MolOrIterable
 
@@ -242,6 +244,18 @@ def _mol2tpsa(
     m: Mol
 ) -> float:
     return rdMolDescriptors.CalcTPSA(m)
+
+
+
+@Converter(requires="name", provides="smiles", raise_errors=False, vectorize=True, skip_cache=True)
+def _name2smiles(
+    name: str,
+    cache_dir: str | None = None,
+) -> str | None:
+    name = name.strip()
+    if not name:
+        return None
+    return _lookup_name_smiles(quote(name, safe=""), cache_dir=cache_dir)
 
 
 @Converter(requires="inchikey", provides=("pubchem_id", "pubchem_name"), skip_cache=True)
