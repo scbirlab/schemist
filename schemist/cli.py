@@ -113,7 +113,6 @@ def _convert(args: Namespace) -> None:
     error_tallies = _mutate_df_stream(
         input_file=args.input, 
         output_file=args.output, 
-        cache_dir=args.cache_dir,
         function=partial(
             converter, 
             column=args.column, 
@@ -126,6 +125,7 @@ def _convert(args: Namespace) -> None:
             keep_H=args.keep_H,
             protonate=args.protonate,
             protonation_pH=args.pH,
+            cache_dir=args.cache_dir,
         ),
         file_format=args.format,
     )

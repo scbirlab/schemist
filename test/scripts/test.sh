@@ -5,17 +5,20 @@ mkdir -p test/outputs
 
 schemist convert test/data/AmpC_screen_table_2k.csv  \
     -f CSV \
-    -2 id hash smiles selfies inchikey clogp mwt scaffold \
+    --cache test/outputs/.cache \
+    -2 id pubchem_id hash smiles selfies inchikey clogp mwt scaffold \
     -o test/outputs/test.csv
 
 head -n11 test/outputs/test.csv \
-| schemist convert \
+| SCHEMIST_CACHE=test/outputs/.cache-env \
+schemist convert \
     -f CSV \
     -2 chembl cactus_name \
     -o test/outputs/test-pubchem.csv
 
 head -n201 test/outputs/test.csv \
-| schemist convert \
+| XDG_CACHE_HOME=test/outputs/.cache-xdg \
+schemist convert \
     -f CSV \
     -2 pubchem_id pubchem_name \
     -o test/outputs/test-pubchem.csv
