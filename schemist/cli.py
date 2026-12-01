@@ -17,6 +17,7 @@ from carabiner.pd import get_formats, write_stream
 from . import app_name, __version__
 
 from .converting import _TO_FUNCTIONS, _FROM_FUNCTIONS
+from .cleaning import DEFAULT_PH
 from .generating import AA, REACTIONS
 from .io import _mutate_df_stream
 from .tables import (
@@ -456,8 +457,8 @@ def main() -> None:
     pH = CLIOption(
         '--pH',
         type=float,
-        default=6.7,
-        help='pH for --protonate. Default: %(default)s',
+        default=DEFAULT_PH,
+        help='pH for --protonate.',
     )
 
     ## split

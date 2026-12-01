@@ -1,7 +1,7 @@
 """Converting between chemical representation formats."""
 
 from typing import TYPE_CHECKING, Any
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from functools import lru_cache, wraps
 
@@ -41,13 +41,28 @@ CONVERTER_REGISTRY: dict[tuple[str,...], Callable] = {}
 
 @dataclass(frozen=True)
 class Converter:
-    requires: str
-    provides: str
+    requires: str | tuple[str]
+    provides: str | tuple[str]
     vectorize: bool = False
     raise_errors: bool = False
     skip_cache: bool = False
     cache_size: int = 1_000
     _fn: Callable = field(init=False, default=None)
+
+    def __post_init__(self):
+        for _attr in ("requires", "provides"):
+            if isinstance(getattr(self, _attr), tuple):
+                object.__setattr__(
+                    self, 
+                    _attr,
+                    tuple(sorted(item.casefold() for item in getattr(self, _attr)))
+                )
+            else:
+                object.__setattr__(
+                    self, 
+                    _attr,
+                    getattr(self, _attr).casefold()
+                )
 
     def _set_fn(self, fn: Callable)  -> "Converter":
         if not self.skip_cache and self.requires != "mol":
@@ -57,7 +72,7 @@ class Converter:
         if self.vectorize:
             fn = vectorize(fn)
         object.__setattr__(self, "_fn", fn)
-        key = (self.requires.casefold(), self.provides.casefold())
+        key = (self.requires, self.provides)
         if not key in CONVERTER_REGISTRY:
             CONVERTER_REGISTRY[key] = fn
         else:
@@ -247,6 +262,7 @@ def _mol2tpsa(
     return rdMolDescriptors.CalcTPSA(m)
 
 
+@Converter(requires="inchikey", provides=("pubchem_id", "pubchem_name"), skip_cache=True)
 def _inchikey2pubchem(
     inchikey: StrOrIterable,
     session: Session | None = None,
@@ -255,43 +271,31 @@ def _inchikey2pubchem(
     pubchem_ids = []
     for _inchikeys in batched(cast(inchikey, to=list), chunksize):
         pubchem_ids += _inchikey2pubchem_name_id(
-            _inchikeys,
+            ",".join(map(str, _inchikeys)),
         )
     return pubchem_ids
 
 
-@Converter(requires="inchikey", provides="pubchem_id", skip_cache=True)
+@Converter(requires=("pubchem_id", "pubchem_name"), provides="pubchem_id", skip_cache=True)
 def _inchikey2pubchem_id(
-    inchikey: StrOrIterable,
-    session: Session | None = None,
-    chunksize: int = 32,
+    d: Iterable[Mapping[str, str]],
     **kwargs
-) -> str | list[str]:
+) -> OptionalStrOrIterable:
 
     return flatten([
         val['pubchem_id'] 
-        for val in _inchikey2pubchem(
-            inchikey, 
-            session=session, 
-            chunksize=chunksize,
-        )
+        for val in d
     ])
 
 
-@Converter(requires="inchikey", provides="pubchem_name", skip_cache=True)
+@Converter(requires=("pubchem_id", "pubchem_name"), provides="pubchem_name", skip_cache=True)
 def _inchikey2pubchem_name(
-    inchikey: StrOrIterable,
-    session: Session | None = None,
-    chunksize: int = 32,
+    d: Iterable[Mapping[str, str]],
     **kwargs
 ) -> OptionalStrOrIterable:
     return flatten([
         val['pubchem_name'] 
-        for val in _inchikey2pubchem(
-            inchikey, 
-            session=session, 
-            chunksize=chunksize,
-        )
+        for val in d
     ])
 
 
@@ -354,8 +358,8 @@ def _reachable(start: str, reverse: bool = False) -> tuple[str, ...]:
     return tuple(seen[1:])
 
 
-_TO_FUNCTIONS: tuple[str,...] = _reachable("mol")  # valid output_representation
-_FROM_FUNCTIONS: tuple[str,...] = _reachable("mol", reverse=True)  # valid input_representation
+_TO_FUNCTIONS: tuple[str,...] = tuple(v for v in _reachable("mol") if isinstance(v, str))  # valid output_representation
+_FROM_FUNCTIONS: tuple[str,...] = tuple(v for v in _reachable("mol", reverse=True) if isinstance(v, str))  # valid input_representation
 
 
 def _find_path(source: str, target: str) -> list[tuple[str, str]]:

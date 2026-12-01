@@ -518,8 +518,8 @@ def calculate_fingerprints(
         Which fingerprint type to calculate. Default: `'morgan'`.
     radius : int, optional
         Atom radius for fingerprints. Default: `2`.
-    chiral : bool, optional
-        Whether to take chirality into account. Default: `True`.
+    achiral : bool, optional
+        Whether to take chirality into account. Default: `False`.
     on_bits : bool, optional
         Whether to return the non-zero indices instead of the full binary vector. Default: `True`.
     return_dataframe : bool, optional
