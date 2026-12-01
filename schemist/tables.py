@@ -60,6 +60,7 @@ def converter(
     keep_H: bool = False,
     protonate: bool = False,
     protonation_pH: float = DEFAULT_PH,
+    cache_dir: str | None = None
 ) -> tuple[dict[str, int], DataFrame]:
     
     """Convert a column of chemical structures to other representations.
@@ -81,7 +82,9 @@ def converter(
     """
 
     prefix = prefix or ''  
-    options = options or {}
+    options = dict(options or {})
+    if cache_dir is not None:
+        options["cache_dir"] = cache_dir  # for web lookups (PubChem, UniChem, Cactus)
 
     column_values = _get_column_values(df, column)
 

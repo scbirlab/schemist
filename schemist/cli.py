@@ -110,25 +110,26 @@ def _convert(args: Namespace) -> None:
     
     options = _option_parser(args.options)
     
-    error_tallies = _mutate_df_stream(input_file=args.input, 
-                                      output_file=args.output, 
-                                      function=partial(
-                                        converter, 
-                                        column=args.column, 
-                                        input_representation=args.representation, 
-                                        output_representation=args.to,
-                                        prefix=args.prefix,
-                                        options=options,
-                                        skip_desalt=args.skip_desalt,
-                                        return_all_fragments=args.salt_column,
-                                        keep_H=args.keep_H,
-                                        protonate=args.protonate,
-                                        protonation_pH=args.pH,
-                                    ),
-                                      file_format=args.format)
-    
+    error_tallies = _mutate_df_stream(
+        input_file=args.input, 
+        output_file=args.output, 
+        cache_dir=args.cache_dir,
+        function=partial(
+            converter, 
+            column=args.column, 
+            input_representation=args.representation, 
+            output_representation=args.to,
+            prefix=args.prefix,
+            options=options,
+            skip_desalt=args.skip_desalt,
+            return_all_fragments=args.salt_column,
+            keep_H=args.keep_H,
+            protonate=args.protonate,
+            protonation_pH=args.pH,
+        ),
+        file_format=args.format,
+    )
     _sum_tally(error_tallies)
-
     return None
 
 
@@ -344,6 +345,13 @@ def main() -> None:
                        type=FileType('r'), 
                        nargs='?',
                        help='Input columnar Excel, CSV or TSV file. Default: STDIN.')
+    cache_dir = CLIOption(
+        '--cache-dir',
+        type=str,
+        default=None,
+        help='Directory for cached web lookups (PubChem, UniChem, Cactus). '
+             'Default: the user cache directory.',
+    )
     representation = CLIOption('--representation', '-r', 
                        type=str,
                        default='SMILES',
@@ -584,11 +592,15 @@ def main() -> None:
                        main=_clean,
                        options=[output, formatting, inputs, representation, column, prefix,
                                 skip_desalt, salt_column, keep_H, protonate, pH])
-    convert = CLICommand('convert', 
-                         description='Convert between string representations of chemical structures.',
-                         main=_convert,
-                         options=[output, formatting, inputs, representation, column, prefix, to, options,
-                                  skip_desalt, salt_column, keep_H, protonate, pH])
+    convert = CLICommand(
+        'convert', 
+        description='Convert between string representations of chemical structures.',
+        main=_convert,
+        options=[
+            output, formatting, inputs, representation, column, prefix, to, options,
+            cache_dir, skip_desalt, salt_column, keep_H, protonate, pH,
+        ],
+    )
     featurize = CLICommand(
         'featurize', 
         description='Convert between string representations of chemical structures.',

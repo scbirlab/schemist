@@ -247,7 +247,8 @@ def _mol2tpsa(
 @Converter(requires="inchikey", provides=("pubchem_id", "pubchem_name"), skip_cache=True)
 def _inchikey2pubchem(
     inchikey: StrOrIterable,
-    chunksize: int = 16
+    chunksize: int = 16,
+    cache_dir: str | None = None,
 ) -> list[dict[str, None | int | str]]:
     inchikeys = cast(inchikey, to=list)
     results = [
@@ -257,7 +258,10 @@ def _inchikey2pubchem(
     # only look up real keys, but keep results aligned with the input
     valid = [(i, key) for i, key in enumerate(inchikeys) if key is not None]
     for chunk in batched(valid, chunksize):
-        found = _inchikey2pubchem_name_id(",".join(str(key) for _, key in chunk))
+        found = _inchikey2pubchem_name_id(
+            ",".join(str(key) for _, key in chunk),
+            cache_dir=cache_dir,
+        )
         for (i, _), val in zip(chunk, found):
             results[i] = val
     return results
@@ -285,20 +289,22 @@ def _inchikey2pubchem_name(
 
 @Converter(requires="inchikey", provides="chembl", vectorize=True)
 def _inchikey2chembl_id(
-    inchikey: StrOrIterable
+    inchikey: StrOrIterable,
+    cache_dir: str | None = None,
 ) -> OptionalStrOrIterable:
     chembl_ids = [
         val["chembl_id"] 
-        for val in _lookup_chembl_id(inchikey)
+        for val in _lookup_chembl_id(inchikey, cache_dir=cache_dir)
     ]
     return flatten(chembl_ids) if chembl_ids else None
 
 
 @Converter(requires="inchikey", provides="cactus_name", vectorize=True)
 def _inchikey2cactus_name(
-    inchikey: StrOrIterable
+    inchikey: StrOrIterable,
+    cache_dir: str | None = None,
 ) -> OptionalStrOrIterable:
-    return _lookup_cactus_name(inchikey)
+    return _lookup_cactus_name(inchikey, cache_dir=cache_dir)
 
 
 @Converter(requires="mol", provides="scaffold", vectorize=True)

@@ -147,15 +147,19 @@ def api_get(
         )
     
 
+    default_cache_dir = cache_dir
+
     @wraps(f)
     def wrapper(
         *args,
-        cache_dir=cache_dir,
+        cache_dir=None,
         **kwargs,
     ):
         if skip_cache:
             return api_call(*args, **kwargs)
-        return cached_call(cache_dir)(*args, **kwargs)
+        return cached_call(cache_dir or default_cache_dir)(*args, **kwargs)
+        
+    return wrapper
         
     return wrapper
 

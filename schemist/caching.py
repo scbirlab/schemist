@@ -2,8 +2,6 @@
 
 from collections.abc import Callable
 from contextlib import contextmanager
-import fcntl
-import hashlib
 from inspect import getsource
 import os
 from functools import wraps
@@ -13,7 +11,7 @@ from platformdirs import user_cache_dir
 
 from . import app_name, __author__, __version__
 
-CACHE_DIR = user_cache_dir(
+CACHE_DIR = os.environ.get("SCHEMIST_CACHE") or user_cache_dir(
     app_name, 
     __version__,
 )
