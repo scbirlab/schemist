@@ -8,6 +8,7 @@ from inspect import getsource
 import os
 from functools import wraps
 
+from filelock import FileLock
 from platformdirs import user_cache_dir
 
 from . import app_name, __author__, __version__
@@ -30,12 +31,8 @@ def cache_lock(
     lock_id = joblib_hash(key)
     lock_file = os.path.join(lock_dir, f"{lock_id}.lock")
 
-    with open(lock_file, "w") as f:
-        fcntl.flock(f, fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(f, fcntl.LOCK_UN)
+    with FileLock(lock_file):
+        yield
 
 
 def locked_cache(

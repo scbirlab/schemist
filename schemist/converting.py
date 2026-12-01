@@ -30,7 +30,11 @@ else:
     Session = Any
 
 from .cleaning import clean_mol, sanitize_smiles_to_mol, DEFAULT_PH
-from .rest_lookup import _inchikey2pubchem_name_id, _inchikey2cactus_name as _lookup_cactus_name
+from .rest_lookup import (
+    _inchikey2pubchem_name_id, 
+    _inchikey2cactus_name as _lookup_cactus_name,
+    _inchikey2chembl_id as _lookup_chembl_id
+)
 from .typing import StrOrIterable, OptionalStrOrIterable, OptionalMol, OptionalMolOrIterable, MolOrIterable
 
 CONVERTER_REGISTRY: dict[tuple[str,...], Callable] = {}
@@ -46,7 +50,7 @@ class Converter:
     _fn: Callable = field(init=False, default=None)
 
     def _set_fn(self, fn: Callable)  -> "Converter":
-        if not self.skip_cache:
+        if not self.skip_cache and self.requires != "mol":
             fn = lru_cache(maxsize=self.cache_size)(fn)
         if not self.raise_errors:
             fn = return_none_on_error(fn)
@@ -202,11 +206,12 @@ def _mol2random_smiles(
     )
 
 
-@Converter(requires="inchikey", provides="mnemonic", vectorize=True)
+@Converter(requires="inchikey_nonstandard", provides="mnemonic", vectorize=True)
 def _inchikey2mnemonic(
     inchikey: str,
     **kwargs
 ) -> str:
+    import nemony as nm
     return nm.encode(inchikey)
 
 
@@ -255,7 +260,7 @@ def _inchikey2pubchem(
     return pubchem_ids
 
 
-@Converter(requires="inchikey", provides="pubchem_id")
+@Converter(requires="inchikey", provides="pubchem_id", skip_cache=True)
 def _inchikey2pubchem_id(
     inchikey: StrOrIterable,
     session: Session | None = None,
@@ -273,13 +278,13 @@ def _inchikey2pubchem_id(
     ])
 
 
-@Converter(requires="inchikey", provides="pubchem_name")
+@Converter(requires="inchikey", provides="pubchem_name", skip_cache=True)
 def _inchikey2pubchem_name(
     inchikey: StrOrIterable,
     session: Session | None = None,
     chunksize: int = 32,
     **kwargs
-) -> str | list[str]:
+) -> OptionalStrOrIterable:
     return flatten([
         val['pubchem_name'] 
         for val in _inchikey2pubchem(
@@ -295,11 +300,12 @@ def _inchikey2chembl_id(
     inchikey: StrOrIterable,
     session: Session | None = None,
     **kwargs
-) -> str | list[str]:
-    return flatten(_inchikey2chembl_id(
-        inchikey, 
-        session=session,
-    ))
+) -> OptionalStrOrIterable:
+    chembl_ids = [
+        val["chembl_id"] 
+        for val in _lookup_chembl_id(inchikey)
+    ]
+    return flatten(chembl_ids) if chembl_ids else None
 
 
 @Converter(requires="inchikey", provides="cactus_name", vectorize=True)
@@ -307,7 +313,7 @@ def _inchikey2cactus_name(
     inchikey: StrOrIterable,
     session: Session | None = None,
     **kwargs
-) -> str | list[str]:
+) -> OptionalStrOrIterable:
     return _lookup_cactus_name(
         inchikey, 
         session=session,
@@ -336,8 +342,20 @@ def _mol2selfies(
     return s if s != -1 else None
 
 
-_TO_FUNCTIONS: tuple[str,...] = tuple(to for _, to in CONVERTER_REGISTRY)
-_FROM_FUNCTIONS: tuple[str,...] = tuple(frm for frm, _ in CONVERTER_REGISTRY)
+def _reachable(start: str, reverse: bool = False) -> tuple[str, ...]:
+    """Representations reachable from ``start`` (or, if ``reverse``, that can reach it)."""
+    seen = [start]
+    for node in seen:  # appending while iterating gives a breadth-first walk
+        for _from, to in CONVERTER_REGISTRY:
+            if reverse:
+                _from, to = to, _from
+            if _from == node and to not in seen:
+                seen.append(to)
+    return tuple(seen[1:])
+
+
+_TO_FUNCTIONS: tuple[str,...] = _reachable("mol")  # valid output_representation
+_FROM_FUNCTIONS: tuple[str,...] = _reachable("mol", reverse=True)  # valid input_representation
 
 
 def _find_path(source: str, target: str) -> list[tuple[str, str]]:
@@ -393,6 +411,7 @@ def _x2mol(
     return _x2x0(
         strings,
         input_representation=input_representation,
+        output_representation="mol",
     )
 
 
@@ -403,6 +422,7 @@ def _mol2x(
 ) -> OptionalStrOrIterable:
     return _x2x0(
         mols,
+        input_representation="mol",
         output_representation=output_representation,
         **kwargs,
     )
