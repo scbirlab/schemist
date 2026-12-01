@@ -1,37 +1,39 @@
 #!/usr/bin/env bash
 set -euox pipefail
 
-mkdir -p test/outputs
+OUTPUT=test/outputs
+[ -d "$OUTPUT" ] && rm -r "$OUTPUT"
+mkdir -p "$OUTPUT"
 
 schemist convert test/data/AmpC_screen_table_2k.csv  \
     -f CSV \
-    --cache test/outputs/.cache \
+    --cache "$OUTPUT"/.cache \
     -2 id pubchem_id hash smiles selfies inchikey clogp mwt scaffold \
-    -o test/outputs/test.csv
+    -o "$OUTPUT"/test.csv
 
 head -n201 test/outputs/test.csv \
-| XDG_CACHE_HOME=$(readlink -f test/outputs)/.cache-xdg \
+| XDG_CACHE_HOME=$(readlink -f "$OUTPUT")/.cache-xdg \
 schemist convert \
     -f CSV \
     -2 pubchem_id pubchem_name \
-    -o test/outputs/test-pubchem.csv
+    -o "$OUTPUT"/test-pubchem.csv
 
-head -n11 test/outputs/test.csv \
-| SCHEMIST_CACHE=test/outputs/.cache-env \
+head -n11 "$OUTPUT"/test.csv \
+| SCHEMIST_CACHE="$OUTPUT"/.cache-env \
 schemist convert \
     -f CSV \
     -2 chembl cactus_name \
-    -o test/outputs/test-cactus.csv
+    -o "$OUTPUT"/test-cactus.csv
 
-schemist featurize test/outputs/test.csv \
+schemist featurize "$OUTPUT"/test.csv \
     --feature fp \
-    -o test/outputs/test-features-fp.csv
+    -o "$OUTPUT"/test-features-fp.csv
 
-schemist featurize test/outputs/test.csv \
+schemist featurize "$OUTPUT"/test.csv \
     --feature 2d \
-    -o test/outputs/test-features.csv
+    -o "$OUTPUT"/test-features.csv
 
-head -n201 test/outputs/test.csv \
+head -n201 "$OUTPUT"/test.csv \
 | schemist featurize \
     -f CSV \
     --feature 3d \
@@ -39,11 +41,11 @@ head -n201 test/outputs/test.csv \
     --minimize \
     --conformers 2 \
     --threads 0 \
-    -o test/outputs/test-features-3d-z.csv
+    -o "$OUTPUT"/test-features-3d-z.csv
 
-head -n201 test/outputs/test.csv \
+head -n201 "$OUTPUT"/test.csv \
 | schemist featurize \
     -f CSV \
     --feature 3d \
-    -o test/outputs/test-features-3d.csv
+    -o "$OUTPUT"/test-features-3d.csv
 

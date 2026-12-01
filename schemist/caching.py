@@ -6,6 +6,7 @@ from inspect import getsource
 import os
 from functools import wraps
 
+from carabiner import print_err
 from filelock import FileLock
 from platformdirs import user_cache_dir
 
