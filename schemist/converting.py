@@ -256,11 +256,11 @@ def _inchikey2pubchem(
     ]
     # only look up real keys, but keep results aligned with the input
     valid = [(i, key) for i, key in enumerate(inchikeys) if key is not None]
-    for _inchikeys in batched(valid, chunksize):
+    for chunk in batched(valid, chunksize):
         found = _inchikey2pubchem_name_id(",".join(str(key) for _, key in chunk))
         for (i, _), val in zip(chunk, found):
             results[i] = val
-    return pubchem_ids
+    return results
 
 
 @Converter(requires=("pubchem_id", "pubchem_name"), provides="pubchem_id", skip_cache=True)
