@@ -13,8 +13,8 @@ from carabiner.decorators import decorator_with_params
 import requests
 from requests import Response
 
-from . import app_name, __version__, __author__
 from .caching import CACHE_DIR, locked_cache
+from .. import app_name, __version__, __author__
 
 
 @decorator_with_params

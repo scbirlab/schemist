@@ -2,9 +2,9 @@
 
 from requests import Response
 
+from ..typing import StrOrIterable
+from ..utils import norm_name
 from .http import api_get
-from .typing import StrOrIterable
-from .utils import norm_name
 
 _OVERLOAD_CODES = {500, 501, 503, 504}
 
@@ -35,6 +35,37 @@ def _inchikey2pubchem_name_id(
             results.append({
                 "pubchem_name": name.casefold() if name else None, 
                 "pubchem_id": f"CID:{int(this_result.get('CID'))}",
+            })
+        else:
+            results.append(defaults)
+    return results
+
+
+@api_get(
+    url="https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/cid/{query}/property/SMILES/json",
+    allow_error=True,
+)
+def _pubchem_id2smiles(
+    query, 
+    r: Response
+) -> list[dict[str, None | int | str]]:
+
+    j = r.json()
+    query = query.split(",")
+    defaults = {"pubchem_id": None, "smiles": None}
+    if "Fault" in j or r.status_code == 404 or r.status_code in _OVERLOAD_CODES:
+        return [defaults for _ in range(len(query))]
+
+    compounds = j["PropertyTable"]["Properties"]
+    results = []
+    for q in query:
+        this_result = [item for item in compounds if item["CID"] == q]
+
+        if len(this_result) > 0:
+            this_result = this_result[0]
+            results.append({
+                "pubchem_id": f"CID:{int(this_result.get('CID'))}",
+                "smiles": this_result.get('SMILES'), 
             })
         else:
             results.append(defaults)
@@ -106,6 +137,28 @@ def _inchikey2chembl_id(
         return [defaults]
     else:
         return [{"chembl_id": result} for result in results]
+
+
+@api_get(
+    url="https://www.ebi.ac.uk/chembl/api/data/molecule",
+    query_key="molecule_chembl_id__in",
+    default_params={"limit": 0},
+    allow_error=False,
+)
+def _chembl2smiles(
+    query, 
+    r: Response
+):
+    j = r.json()
+    query = query.split(",")
+    compounds = j.get("molecules", [])
+
+    results = []
+    for q in query:
+        compound = next(m for m in compounds if m["molecule_chembl_id"] == q)
+        results.append(compound.get("molecule_structures", {}).get("canonical_smiles"))
+
+    return results
 
 
 @api_get(

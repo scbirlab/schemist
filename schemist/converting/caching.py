@@ -10,7 +10,7 @@ from carabiner import print_err
 from filelock import FileLock
 from platformdirs import user_cache_dir
 
-from . import app_name, __author__, __version__
+from .. import app_name, __author__, __version__
 
 def _default_cache_dir() -> str:
     """``$SCHEMIST_CACHE``, else ``$XDG_CACHE_HOME/schemist``, else the platform default."""

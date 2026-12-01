@@ -4,42 +4,43 @@ from typing import TYPE_CHECKING, Any
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from functools import lru_cache, wraps
+import heapq
 from inspect import Parameter, signature
+from itertools import count
 from urllib.parse import quote
 
-from carabiner import print_err
-from carabiner.cast import cast, flatten
+from carabiner import cast, flatten, print_err
 from carabiner.decorators import return_none_on_error, vectorize
-from carabiner.itertools import batched
 
-from rdkit.Chem import (
-    Crippen, 
-    Descriptors, 
-    rdMolDescriptors,
-    Mol, 
-    MolFromInchi, 
-    MolFromHELM, 
-    MolFromSequence,
-    MolToInchi, 
-    MolToInchiKey, 
-    MolToSmiles,
-)
+try:
+    from itertools import batched
+except ImportError:
+    from carabiner.itertools import batched
 
-from .cleaning import clean_mol, sanitize_smiles_to_mol, DEFAULT_PH
+if TYPE_CHECKING:
+    from rdkit.Chem import Mol
+else:
+    Mol = Any
+
+from ..cleaning import clean_mol, clean_smiles, sanitize_smiles_to_mol, DEFAULT_PH
+from ..typing import StrOrIterable, OptionalStrOrIterable, OptionalMol, OptionalMolOrIterable, MolOrIterable
 from .rest_lookup import (
     _inchikey2pubchem_name_id, 
     _inchikey2cactus_name as _lookup_cactus_name,
     _inchikey2chembl_id as _lookup_chembl_id,
-    _name2smiles as _lookup_name_smiles
+    _name2smiles as _lookup_name_smiles,
+    _pubchem_id2smiles as _pubchem_smiles_lookup,
+    _chembl2smiles as _lookup_chembl_smiles
 )
-from .typing import StrOrIterable, OptionalStrOrIterable, OptionalMol, OptionalMolOrIterable, MolOrIterable
 
-CONVERTER_REGISTRY: dict[tuple[str,...], Callable] = {}
+CONVERTER_REGISTRY: dict[tuple[str, ...], Callable] = {}
+CONVERTER_COSTS: dict[tuple[str, ...], int] = {}
 
 @dataclass(frozen=True)
 class Converter:
     requires: str | tuple[str, ...]
     provides: str | tuple[str, ...]
+    cost: int = 1
     vectorize: bool = False
     raise_errors: bool = False
     skip_cache: bool = False
@@ -47,6 +48,8 @@ class Converter:
     _fn: Callable = field(init=False, default=None)
 
     def __post_init__(self):
+        if self.cost <= 0:
+            raise ValueError(f"Converter cost must be positive, got {self.cost}")
         for _attr in ("requires", "provides"):
             if isinstance(getattr(self, _attr), tuple):
                 object.__setattr__(
@@ -74,6 +77,7 @@ class Converter:
             CONVERTER_REGISTRY[key] = fn
         else:
             raise ValueError(f"Path {key} already in converter registry!")
+        CONVERTER_COSTS[key] = self.cost
         return self
     
     def __call__(self, *args, **kwargs):
@@ -86,11 +90,13 @@ class Converter:
 
 @Converter(requires="seq", provides="mol", vectorize=True)
 def _seq2mol(s: str) -> OptionalMol:
+    from rdkit.Chem import MolFromSequence
     return MolFromSequence(s, sanitize=True)
 
 
 @Converter(requires="helm", provides="mol", vectorize=True)
 def _helm2mol(s: str) -> OptionalMol:
+    from rdkit.Chem import MolFromHELM
     return MolFromHELM(s, sanitize=True)
 
 
@@ -120,12 +126,14 @@ def mini_helm2helm(s: str) -> list[str]:
 
 @Converter(requires="minihelm", provides="mol", vectorize=True)
 def _mini_helm2mol(s: str) -> Mol:
+    from rdkit.Chem import MolFromHELM
     s = mini_helm2helm(s)
     return MolFromHELM(s, sanitize=True)
 
 
 @Converter(requires="inchi", provides="mol", vectorize=True)
 def _inchi2mol(s: str) -> Mol:
+    from rdkit.Chem import MolFromInchi
     return MolFromInchi(
         s, 
         sanitize=True, 
@@ -144,6 +152,7 @@ def _selfies2mol(s: str) -> Mol:
 def _mol2clogp(
     m: Mol
 ) -> float:
+    from rdkit.Chem import Crippen
     return Crippen.MolLogP(m)
 
 
@@ -151,6 +160,7 @@ def _mol2clogp(
 def _mol2nonstandard_inchikey(
     m: Mol
 ) -> str:
+    from rdkit.Chem import MolToInchiKey
     return MolToInchiKey(
         m, 
         options="/FixedH /SUU /RecMet /KET /15T",
@@ -178,6 +188,7 @@ def _inchikey2id(
 def _mol2isomeric_canonical_smiles(
     m: Mol
 ) -> str:
+    from rdkit.Chem import MolToSmiles
     return MolToSmiles(
         m,
         isomericSmiles=True,
@@ -189,6 +200,7 @@ def _mol2isomeric_canonical_smiles(
 def _mol2inchi(
     m: Mol
 ) -> str:
+    from rdkit.Chem import MolToInchi
     return MolToInchi(m)
 
 
@@ -196,6 +208,7 @@ def _mol2inchi(
 def _mol2inchikey(
     m: Mol
 ) -> str:
+    from rdkit.Chem import MolToInchiKey
     return MolToInchiKey(m)
 
 
@@ -203,6 +216,7 @@ def _mol2inchikey(
 def _mol2random_smiles(
     m: Mol
 ) -> str:
+    from rdkit.Chem import MolToSmiles
     return MolToSmiles(
         m,
         isomericSmiles=True,
@@ -218,10 +232,16 @@ def _inchikey2mnemonic(
     return nm.encode(inchikey)
 
 
+@Converter(requires="inchikey", provides="inchikey14", vectorize=True)
+def _inchikey2inchikey14(inchikey: str) -> str | None:
+    return inchikey.strip().split("-")[0] or None
+
+
 @Converter(requires="mol", provides="mwt", vectorize=True)
 def _mol2mwt(
     m: Mol
 ) -> float:
+    from rdkit.Chem import Descriptors
     return Descriptors.ExactMolWt(m)
 
 
@@ -229,6 +249,7 @@ def _mol2mwt(
 def _mol2min_charge(
     m: Mol
 ) -> float:
+    from rdkit.Chem import Descriptors
     return Descriptors.MinPartialCharge(m)
 
 
@@ -236,6 +257,7 @@ def _mol2min_charge(
 def _mol2max_charge(
     m: Mol
 ) -> float:
+    from rdkit.Chem import Descriptors
     return Descriptors.MaxPartialCharge(m)
 
 
@@ -243,8 +265,8 @@ def _mol2max_charge(
 def _mol2tpsa(
     m: Mol
 ) -> float:
+    from rdkit.Chem import rdMolDescriptors
     return rdMolDescriptors.CalcTPSA(m)
-
 
 
 @Converter(requires="name", provides="smiles", raise_errors=False, vectorize=True, skip_cache=True)
@@ -258,7 +280,7 @@ def _name2smiles(
     return _lookup_name_smiles(quote(name, safe=""), cache_dir=cache_dir)
 
 
-@Converter(requires="inchikey", provides=("pubchem_id", "pubchem_name"), skip_cache=True)
+@Converter(requires="inchikey", provides=("pubchem_id", "pubchem_name"), skip_cache=True, cost=10)
 def _inchikey2pubchem(
     inchikey: StrOrIterable,
     chunksize: int = 16,
@@ -281,7 +303,53 @@ def _inchikey2pubchem(
     return results
 
 
-@Converter(requires=("pubchem_id", "pubchem_name"), provides="pubchem_id", skip_cache=True)
+@Converter(requires="pubchem_id", provides="smiles", skip_cache=True, cost=10)
+def _pubchem2smiles(
+    pubchem_id: StrOrIterable,
+    chunksize: int = 16,
+    cache_dir: str | None = None,
+    **kwargs
+) -> list[dict[str, None | int | str]]:
+    ids = cast(pubchem_id, to=list)
+
+    results = [
+        {"pubchem_id": None, "smiles": None} 
+        for _ in ids
+    ]
+    # only look up real keys, but keep results aligned with the input
+    valid = [(i, key) for i, key in enumerate(ids) if key is not None]
+    for chunk in batched(valid, chunksize):
+        found = _pubchem_smiles_lookup(
+            ",".join(str(key) for _, key in chunk),
+            cache_dir=cache_dir,
+        )
+        for (i, _), val in zip(chunk, found):
+            results[i] = val
+    return flatten([clean_smiles(r["smiles"], **kwargs) for r in results])
+
+
+@Converter(requires="chembl", provides="smiles", skip_cache=True, cost=10)
+def _chembl2smiles(
+    chembl: StrOrIterable,
+    chunksize: int = 16,
+    cache_dir: str | None = None,
+    **kwargs
+) -> list[dict[str, None | int | str]]:
+    ids = cast(chembl, to=list)
+
+    # only look up real keys, but keep results aligned with the input
+    valid = [(i, key) for i, key in enumerate(ids) if key is not None]
+    for chunk in batched(valid, chunksize):
+        found = _lookup_chembl_smiles(
+            ",".join(str(key) for _, key in chunk),
+            cache_dir=cache_dir,
+        )
+        for (i, _), val in zip(chunk, found):
+            results[i] = val
+    return flatten([clean_smiles(r, **kwargs) for r in results])
+
+
+@Converter(requires=("pubchem_id", "pubchem_name"), provides="pubchem_id", skip_cache=True, cost=10)
 def _inchikey2pubchem_id(
     d: Iterable[Mapping[str, str]]
 ) -> OptionalStrOrIterable:
@@ -291,7 +359,7 @@ def _inchikey2pubchem_id(
     ])
 
 
-@Converter(requires=("pubchem_id", "pubchem_name"), provides="pubchem_name", skip_cache=True)
+@Converter(requires=("pubchem_id", "pubchem_name"), provides="pubchem_name", skip_cache=True, cost=10)
 def _inchikey2pubchem_name(
     d: Iterable[Mapping[str, str]]
 ) -> OptionalStrOrIterable:
@@ -301,7 +369,7 @@ def _inchikey2pubchem_name(
     ])
 
 
-@Converter(requires="inchikey", provides="chembl", vectorize=True)
+@Converter(requires="inchikey", provides="chembl", vectorize=True, cost=10)
 def _inchikey2chembl_id(
     inchikey: StrOrIterable,
     cache_dir: str | None = None,
@@ -313,7 +381,7 @@ def _inchikey2chembl_id(
     return flatten(chembl_ids) if chembl_ids else None
 
 
-@Converter(requires="inchikey", provides="cactus_name", vectorize=True)
+@Converter(requires="inchikey", provides="cactus_name", vectorize=True, cost=10)
 def _inchikey2cactus_name(
     inchikey: StrOrIterable,
     cache_dir: str | None = None,
@@ -330,6 +398,16 @@ def _mol2scaffold(
     return MurckoScaffoldSmiles(
         mol=m, 
         includeChirality=not achiral,
+    )
+
+
+@Converter(requires="mol", provides="formula", vectorize=True)
+def _mol2formula(
+    m: Mol
+) -> str:
+    from rdkit.Chem import rdMolDescriptors
+    return rdMolDescriptors.CalcMolFormula(
+        mol=m,
     )
 
 
@@ -359,30 +437,42 @@ _FROM_FUNCTIONS: tuple[str,...] = tuple(v for v in _reachable("mol", reverse=Tru
 
 
 def _find_path(source: str, target: str) -> list[tuple[str, str]]:
-    """Shortest chain of registered conversions from ``source`` to ``target``.
+    """Cheapest chain of registered conversions from ``source`` to ``target``.
 
-    Breadth-first search where each ``(requires, provides)`` key in
-    ``CONVERTER_REGISTRY`` is a directed edge. Ties are broken by registration
-    order. Returns the edges to apply, in order; empty if ``source == target``.
+    Dijkstra over ``CONVERTER_REGISTRY``, with ``Converter.cost`` as the edge
+    weight. Ties are broken by the order edges were first reached, which follows
+    registration order. Returns the edges to apply, in order; empty if
+    ``source == target``.
 
     """
     source = source.casefold()
     target = target.casefold()
-    came_from: dict[str, str | None] = {source: None}
-    frontier = [source]
-    while frontier and target not in came_from:
-        next_frontier = []
-        for node in frontier:
-            for requires, provides in CONVERTER_REGISTRY:
-                if requires == node and provides not in came_from:
-                    came_from[provides] = node
-                    next_frontier.append(provides)
-        frontier = next_frontier
+    dist: dict = {source: 0}
+    came_from: dict = {source: None}
+    done: set = set()
+    tie = count()  # stops the heap comparing str with tuple nodes
+    heap = [(0, next(tie), source)]
 
-    if target not in came_from:
+    while heap:
+        d, _, node = heapq.heappop(heap)
+        if node in done:
+            continue
+        if node == target:
+            break
+        done.add(node)
+        for (requires, provides), cost in CONVERTER_COSTS.items():
+            if requires != node:
+                continue
+            new_d = d + cost
+            if provides not in dist or new_d < dist[provides]:
+                dist[provides] = new_d
+                came_from[provides] = node
+                heapq.heappush(heap, (new_d, next(tie), provides))
+
+    if target not in dist:
         raise NotImplementedError(
             f"No method to convert {source!r} to {target!r}. "
-            f"Reachable from {source!r}: {sorted(came_from)}"
+            f"Reachable from {source!r}: {sorted(map(str, dist))}"
         )
 
     path = []
