@@ -11,18 +11,29 @@ from platformdirs import user_cache_dir
 
 from . import app_name, __author__, __version__
 
-CACHE_DIR = os.environ.get("SCHEMIST_CACHE") or user_cache_dir(
-    app_name, 
-    __version__,
-)
+def _default_cache_dir() -> str:
+    """``$SCHEMIST_CACHE``, else ``$XDG_CACHE_HOME/schemist``, else the platform default."""
+    if os.environ.get("SCHEMIST_CACHE"):
+        return os.path.abspath(os.path.expanduser(os.environ["SCHEMIST_CACHE"]))
+    xdg_cache_home = os.environ.get("XDG_CACHE_HOME")
+    if xdg_cache_home is not None:
+        if os.path.isabs(xdg_cache_home):
+            return os.path.join(xdg_cache_home, app_name)
+        print_err(f"Ignoring XDG_CACHE_HOME={xdg_cache_home!r}: it must be an absolute path.")
+    return user_cache_dir(
+        app_name, 
+        __version__,
+    )
 
+CACHE_DIR = _default_cache_dir()
 
 @contextmanager
 def cache_lock(
     key: str,
-    cache_dir: str = CACHE_DIR
+    cache_dir: str | None = None
 ):
     from joblib import hash as joblib_hash
+    cache_dir = cache_dir or _default_cache_dir()
     lock_dir = os.path.join(cache_dir, ".locks")
     os.makedirs(lock_dir, exist_ok=True)
 
@@ -35,7 +46,7 @@ def cache_lock(
 
 def locked_cache(
     fn,
-    cache_dir: str = CACHE_DIR,
+    cache_dir: str | None = None,
     namespace: str | None = None,
     source: str | None = None,
     use_source: bool = False,
@@ -77,7 +88,7 @@ def locked_cache(
 
     """
     from joblib import Memory
-
+    cache_dir = cache_dir or _default_cache_dir()
     memory = Memory(cache_dir, verbose=0)
     cached_fn = memory.cache(fn, **kwargs)
 
@@ -117,8 +128,9 @@ def single_flight(
     key,
     build: Callable,
     check: Callable,
-    cache_dir: str = CACHE_DIR,
+    cache_dir: str | None = None,
 ):
+    cache_dir = cache_dir or _default_cache_dir()
     result = check()
     if result is not None:
         return result

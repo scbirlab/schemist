@@ -9,19 +9,19 @@ schemist convert test/data/AmpC_screen_table_2k.csv  \
     -2 id pubchem_id hash smiles selfies inchikey clogp mwt scaffold \
     -o test/outputs/test.csv
 
+head -n201 test/outputs/test.csv \
+| XDG_CACHE_HOME=$(readlink -f test/outputs)/.cache-xdg \
+schemist convert \
+    -f CSV \
+    -2 pubchem_id pubchem_name \
+    -o test/outputs/test-pubchem.csv
+
 head -n11 test/outputs/test.csv \
 | SCHEMIST_CACHE=test/outputs/.cache-env \
 schemist convert \
     -f CSV \
     -2 chembl cactus_name \
-    -o test/outputs/test-pubchem.csv
-
-head -n201 test/outputs/test.csv \
-| XDG_CACHE_HOME=test/outputs/.cache-xdg \
-schemist convert \
-    -f CSV \
-    -2 pubchem_id pubchem_name \
-    -o test/outputs/test-pubchem.csv
+    -o test/outputs/test-cactus.csv
 
 schemist featurize test/outputs/test.csv \
     --feature fp \
