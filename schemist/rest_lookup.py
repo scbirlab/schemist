@@ -63,8 +63,15 @@ def _name2smiles(
     cactus_smiles = _name2cactus_smiles(query)
     if cactus_smiles is not None:
         return cactus_smiles
-    return  _name2cactus_smiles(normed_name)
+    
+    cactus_smiles = _name2cactus_smiles(normed_name)
+    if cactus_smiles is not None:
+        return cactus_smiles
 
+    opsin_smiles = _name2opsin_smiles(query)
+    if opsin_smiles is not None:
+        return opsin_smiles
+    return _name2opsin_smiles(normed_name)
 
 @api_get(
     url="https://www.ebi.ac.uk/unichem/api/v1/compounds",
@@ -117,6 +124,19 @@ def _inchikey2cactus_name(
     allow_error=False,
 )
 def _name2cactus_smiles(
+    query,
+    r: Response
+):
+    if r.status_code != 200:
+        return None
+    return r.text.splitlines()[0]
+
+
+@api_get(
+    url="https://www.ebi.ac.uk/opsin/ws/{query}.smi",
+    allow_error=False,
+)
+def _name2cactus_opsin(
     query,
     r: Response
 ):
