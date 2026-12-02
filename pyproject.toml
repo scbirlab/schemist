@@ -39,8 +39,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest", "flake8"]
 protonate = ["dimorphite_dl>=2.1"]
+dev = ["schemist[protonate]", "pytest", "flake8"]
 
 [project.urls]
 "Homepage" = "https://github.com/scbirlab/schemist"
@@ -51,8 +51,8 @@ protonate = ["dimorphite_dl>=2.1"]
 [project.scripts]  # Optional
 schemist = "schemist.cli:main"
 
-[tool.setuptools]
-packages = ["schemist"]
+[tool.setuptools.packages.find]
+include = ["schemist", "schemist.*"]
 # If there are data files included in your packages that need to be
 # installed, specify them here.
 # package-data = {"schemist" = ["*.yml"]}

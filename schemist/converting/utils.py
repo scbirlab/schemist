@@ -27,17 +27,29 @@ def _desalter_re(d=SALT_WORDS):
 
 
 @lru_cache(maxsize=1_000)
-def norm_name(name: str) -> str:
+def _strip_counterions(name: str) -> str:
     if not name:
         return ""
     x = name.lower()
     # drop stereo/flags in parentheses
     STEREO_PARENS_RE, SALT_RE, STEREO_TOKEN_RE = _desalter_re()
-    x = STEREO_PARENS_RE.sub(" ", x)
     # strip salts/hydrates + "salt"
-    x = SALT_RE.sub(" ", x)
+    return SALT_RE.sub(" ", x)
+
+
+@lru_cache(maxsize=1_000)
+def _strip_stereo(name: str) -> str:
+    if not name:
+        return ""
+    x = name.lower()
+    # drop stereo/flags in parentheses
+    STEREO_PARENS_RE, SALT_RE, STEREO_TOKEN_RE = _desalter_re()
     # normalize punctuation
     x = re.sub(r"[^a-z0-9]+", " ", x)
     x = STEREO_TOKEN_RE.sub(" ", x)
-    x = re.sub(r"\s+", " ", x).strip()
-    return x
+    return re.sub(r"\s+", " ", x).strip()
+
+
+@lru_cache(maxsize=1_000)
+def parent_name(name: str) -> str:
+    return _strip_stereo(_strip_counterions(name))

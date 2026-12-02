@@ -89,16 +89,18 @@ def converter(
     column_values = _get_column_values(df, column)
 
     output_representation = cast(output_representation, to=list)
+    default_opts = {
+        "skip_desalt": skip_desalt,
+        "return_all_fragments": return_all_fragments,
+        "keep_H": keep_H,
+        "protonate": protonate,
+        "protonation_pH": protonation_pH,
+    }
     converters = convert_string_representation(
         column_values,
         output_representation=output_representation,
         input_representation=input_representation,
-        skip_desalt=skip_desalt,
-        return_all_fragments=return_all_fragments,
-        keep_H=keep_H,
-        protonate=protonate,
-        protonation_pH=protonation_pH,
-        **options,
+        **(default_opts | options),
     )
     none_col = [None] * df.shape[0]
     converted = {

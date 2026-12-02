@@ -1,9 +1,10 @@
 """Tools for querying PubChem."""
 
+from urllib.parse import unquote
+
 from requests import Response
 
 from ..typing import StrOrIterable
-from ..utils import norm_name
 from .http import api_get
 
 _OVERLOAD_CODES = {500, 501, 503, 504}
@@ -58,10 +59,10 @@ def _pubchem_id2smiles(
     queries = [_clean_cid(q) for q in query.split(",")]
     default = {"pubchem_id": None, "smiles": None}
     results = [default.copy() for _ in range(len(queries))]
+    j = r.json()
     if "Fault" in j or r.status_code == 404 or r.status_code in _OVERLOAD_CODES:
         return results
 
-    j = r.json()
     compounds = j["PropertyTable"]["Properties"]
     by_cid = {str(item["CID"]): item for item in compounds}
     results = [
@@ -76,7 +77,7 @@ def _pubchem_id2smiles(
     url="https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/name/{query}/property/IsomericSMILES,Title/json",
     allow_error=True,
 )
-def _name2smiles(
+def _pubchem_name2smiles(
     query, 
     r: Response
 ) -> str | None:
@@ -85,24 +86,7 @@ def _name2smiles(
         compounds = j["PropertyTable"]["Properties"]
         if len(compounds) > 0:
             return compounds[0].get('SMILES')
-    
-    normed_name = norm_name(query)
-    if normed_name != query:
-        return _name2smiles(normed_name)
-    
-    cactus_smiles = _name2cactus_smiles(query)
-    if cactus_smiles is not None:
-        return cactus_smiles
-    
-    cactus_smiles = _name2cactus_smiles(normed_name)
-    if cactus_smiles is not None:
-        return cactus_smiles
-
-    opsin_smiles = _name2opsin_smiles(query)
-    if opsin_smiles is not None:
-        return opsin_smiles
-        
-    return _name2opsin_smiles(normed_name)
+    return None
 
 
 @api_get(
@@ -141,7 +125,7 @@ def _inchikey2chembl_id(
 @api_get(
     url="https://www.ebi.ac.uk/chembl/api/data/molecule",
     query_key="molecule_chembl_id__in",
-    default_params={"limit": 0},
+    default_params={"limit": 0, "format": "json"},
     allow_error=False,
 )
 def _chembl2smiles(
@@ -165,6 +149,28 @@ def _chembl2smiles(
 
 
 @api_get(
+    url="https://www.ebi.ac.uk/chembl/api/data/molecule",
+    query_key="pref_name__iexact",
+    default_params={"limit": 0,  "format": "json"},
+    allow_error=False,
+)
+def _chembl_name2smiles(
+    query, 
+    r: Response
+):
+    j = r.json()
+    compounds = j.get("molecules", [])
+    query = unquote(query)
+    result = [
+        m for m in compounds 
+        if m.get("pref_name").casefold() == query.casefold()
+    ]
+    if len(result) > 0:
+        return result[0].get("molecule_structures", {}).get("canonical_smiles")
+    else:
+        return None
+
+@api_get(
     url="https://cactus.nci.nih.gov/chemical/structure/{query}/names",
     allow_error=False,
 )
@@ -172,33 +178,33 @@ def _inchikey2cactus_name(
     query, 
     r: Response
 ):
-    if r.status_code != 200:
+    if r.status_code in {500, 404}:
         return None
     return r.text.splitlines()[0].casefold()
 
 
 @api_get(
     url="https://cactus.nci.nih.gov/chemical/structure/{query}/smiles",
-    allow_error=False,
+    allow_error=True,
 )
 def _name2cactus_smiles(
     query,
     r: Response
 ):
-    if r.status_code != 200:
+    if r.status_code in {500, 404}:
         return None
     return r.text.splitlines()[0]
 
 
 @api_get(
     url="https://www.ebi.ac.uk/opsin/ws/{query}.smi",
-    allow_error=False,
+    allow_error=True,
 )
 def _name2opsin_smiles(
     query,
     r: Response
 ):
-    if r.status_code != 200:
+    if r.status_code in {500, 404}:
         return None
     t = r.text
     if t.startswith("OPSIN has failed to process the following request"):

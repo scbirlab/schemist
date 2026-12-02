@@ -29,10 +29,14 @@ from .rest_lookup import (
     _inchikey2pubchem_name_id, 
     _inchikey2cactus_name as _lookup_cactus_name,
     _inchikey2chembl_id as _lookup_chembl_id,
-    _name2smiles as _lookup_name_smiles,
     _pubchem_id2smiles as _pubchem_smiles_lookup,
+    _chembl_name2smiles as _chembl_name2smiles_lookup,
+    _pubchem_name2smiles as _pubchem_name2smiles_lookup,
+    _name2cactus_smiles as _cactus_name2smiles_lookup,
+    _name2opsin_smiles as _opsin_name2smiles_lookup,
     _chembl2smiles as _lookup_chembl_smiles
 )
+from .utils import _strip_counterions, _strip_stereo
 
 CONVERTER_REGISTRY: dict[tuple[str, ...], Callable] = {}
 CONVERTER_COSTS: dict[tuple[str, ...], int] = {}
@@ -176,7 +180,7 @@ def _inchikey2hash(
     return nm.hash(inchikey)
 
 
-@Converter(requires="inchikey_nonstandard", provides="id", vectorize=True)
+@Converter(requires="nonstandard_inchikey", provides="id", vectorize=True)
 def _inchikey2id(
     inchikey: str, 
     n: int = 8,
@@ -270,24 +274,55 @@ def _mol2tpsa(
     return rdMolDescriptors.CalcTPSA(m)
 
 
+def _lookup_name_smiles(
+    name: str,
+    cache_dir: str | None = None
+) -> str | None:
+    import requests
+    quoted = quote(name, safe="")
+    fns = (
+        # _cactus_name2smiles_lookup,  # sometimes inaccurate
+        _chembl_name2smiles_lookup,
+        _pubchem_name2smiles_lookup,
+        _opsin_name2smiles_lookup,
+    )
+    for fn in fns:
+        try:
+            smiles = fn(
+                quoted,
+                cache_dir=cache_dir,
+            )
+        except requests.HTTPError:
+            continue
+        else:
+            if smiles is not None:
+                return smiles
+    return None
+
+
 @Converter(requires="name", provides="smiles", raise_errors=False, vectorize=True, skip_cache=True, cost=10)
 def _name2smiles(
     name: str,
     mode: str = "exact",
     cache_dir: str | None = None,
+    **kwargs
 ) -> str | None:
-    name = name.strip().casefold()
+    name = name.strip()
     if not name:
         return None
+    candidates = [name]
     if mode in ("parent", "relaxed"):
         candidates.append(_strip_counterions(name))      # counterions, hydrates
     if mode == "relaxed":
         candidates.append(_strip_stereo(_strip_counterions(name)))
     for candidate in dict.fromkeys(candidates):          # dedupe, keep order
-        smiles = _lookup_name_smiles(quote(candidate, safe=""), cache_dir=cache_dir)
+        smiles = _lookup_name_smiles(candidate, cache_dir=cache_dir)
         if smiles:
-            return smiles
-    return _lookup_name_smiles(quote(name, safe=""), cache_dir=cache_dir)
+            return clean_smiles(
+                smiles, 
+                skip_desalt=mode != "parent",
+            )
+    return None
 
 
 @Converter(requires="inchikey", provides=("pubchem_id", "pubchem_name"), skip_cache=True, cost=10)

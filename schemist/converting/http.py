@@ -63,14 +63,14 @@ def api_get(
                 params,
                 message=f"Downloading from '{url}' with the following parameters"
             )
-        method = method.upper()
+        http_method = method.upper()
         request_kwargs = {
-            "method": method,
+            "url": url,
+            "method": http_method,
             "headers": headers,
             "timeout": (5., 30.) if timeout is None else timeout,
+            ("params" if http_method == "GET" else "json"): params,
         }
-        params_kw = "params" if method == "GET" else "json"
-        request_kwargs[request_kwargs] = params
         try:
             r = requests.request(**request_kwargs)
         except (

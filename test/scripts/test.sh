@@ -5,7 +5,7 @@ OUTPUT=test/outputs
 [ -d "$OUTPUT" ] && rm -r "$OUTPUT"
 mkdir -p "$OUTPUT"
 
-printf 'name\naspirin\nkanamycin\nkanamycin sulfate\nrifampicin\nisoniazid\nxyzz' \
+printf 'name\naspirin\nkanamycin\nkanamycin sulfate\nrifampicin\nrifampin\nisoniazid\nxyzz' \
 | schemist convert -f CSV \
     --to smiles clogp \
     -c name \
@@ -14,11 +14,11 @@ printf 'name\naspirin\nkanamycin\nkanamycin sulfate\nrifampicin\nisoniazid\nxyzz
     -o "$OUTPUT"/test-names.csv
 
 schemist convert "$OUTPUT"/test-names.csv \
-    --to smiles clogp \
-    -c name \
-    --representation name \
+    --to pubchem_name \
+    -c smiles \
     --cache "$OUTPUT"/.cache-names \
-    -o "$OUTPUT"/test-names.csv
+    -o "$OUTPUT"/test-names-roundtrip.csv
+
 schemist convert test/data/AmpC_screen_table_2k.csv  \
     -f CSV \
     --cache "$OUTPUT"/.cache \
