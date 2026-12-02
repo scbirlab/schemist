@@ -1,38 +1,65 @@
 #!/usr/bin/env bash
 set -euox pipefail
 
-mkdir -p test/outputs
+OUTPUT=test/outputs
+[ -d "$OUTPUT" ] && rm -r "$OUTPUT"
+mkdir -p "$OUTPUT"
 
-cat test/data/AmpC_screen_table_2k.csv \
-| schemist convert \
+printf 'name\naspirin\nkanamycin\nxyzz\nkanamycin sulfate\nrifampicin\nrifampin\nisoniazid' \
+| schemist convert -f CSV \
+    --to smiles clogp \
+    -c name \
+    --representation name \
+    --cache "$OUTPUT"/.cache-names \
+    -o "$OUTPUT"/test-names.csv
+
+schemist convert "$OUTPUT"/test-names.csv \
+    --to pubchem_name \
+    -c smiles \
+    --cache "$OUTPUT"/.cache-names \
+    -o "$OUTPUT"/test-names-roundtrip.csv
+
+schemist convert test/data/AmpC_screen_table_2k.csv  \
     -f CSV \
-    -2 id hash smiles inchikey clogp mwt scaffold \
-    -o test/outputs/test.csv
+    --cache "$OUTPUT"/.cache \
+    -2 id pubchem_id hash smiles selfies inchikey clogp mwt scaffold \
+    -o "$OUTPUT"/test.csv
 
 head -n201 test/outputs/test.csv \
-| schemist convert \
+| XDG_CACHE_HOME=$(readlink -f "$OUTPUT")/.cache-xdg \
+schemist convert \
     -f CSV \
     -2 pubchem_id pubchem_name \
-    -o test/outputs/test-pubchem.csv
+    -o "$OUTPUT"/test-pubchem.csv
 
-schemist featurize test/outputs/test.csv \
+head -n11 "$OUTPUT"/test.csv \
+| SCHEMIST_CACHE="$OUTPUT"/.cache-env \
+schemist convert \
+    -f CSV \
+    -2 chembl cactus_name \
+    -o "$OUTPUT"/test-cactus.csv
+
+schemist featurize "$OUTPUT"/test.csv \
+    --feature fp \
+    -o "$OUTPUT"/test-features-fp.csv
+
+schemist featurize "$OUTPUT"/test.csv \
     --feature 2d \
-    -o test/outputs/test-features.csv
+    -o "$OUTPUT"/test-features.csv
 
-head -n201 test/outputs/test.csv \
+head -n201 "$OUTPUT"/test.csv \
 | schemist featurize \
     -f CSV \
     --feature 3d \
     --std \
     --minimize \
-    --conformers 3 \
+    --conformers 2 \
     --threads 0 \
-    -o test/outputs/test-features-3d-z.csv
+    -o "$OUTPUT"/test-features-3d-z.csv
 
-schemist featurize test/outputs/test.csv \
+head -n201 "$OUTPUT"/test.csv \
+| schemist featurize \
+    -f CSV \
     --feature 3d \
-    -o test/outputs/test-features-3d.csv
+    -o "$OUTPUT"/test-features-3d.csv
 
-schemist featurize test/outputs/test.csv \
-    --feature fp \
-    -o test/outputs/test-features-fp.csv
