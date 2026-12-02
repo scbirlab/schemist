@@ -58,8 +58,8 @@ REMOTE_FROM_INCHIKEY = [
 @pytest.mark.parametrize("edge", REMOTE_FROM_INCHIKEY, ids=lambda e: "->".join(e))
 def test_remote_inchikey_converter_cardinality_and_nulls(tmpdir, edge):
     mols = [
-        "BUJHOSQTJFQJX-UHFFFAOYSA-N", 
-        "BSYNRYMUTXBXSQ-UHFFFAOYSA-N", 
+        "BSYNRYMUTXBXSQ-UHFFFAOYSA-N",  # aspirin
+        "RYYVLZVUVIJVGH-UHFFFAOYSA-N",  # caffeine
         None,
     ]
     out = list(CONVERTER_REGISTRY[edge](mols, cache_dir=tmpdir))

@@ -357,11 +357,8 @@ def _pubchem2smiles(
     **kwargs
 ) -> list[dict[str, None | int | str]]:
     ids = cast(pubchem_id, to=list)
+    results = [None for _ in ids]
 
-    results = [
-        {"pubchem_id": None, "smiles": None} 
-        for _ in ids
-    ]
     # only look up real keys, but keep results aligned with the input
     valid = [(i, key) for i, key in enumerate(ids) if key is not None]
     for chunk in batched(valid, chunksize):
@@ -371,7 +368,10 @@ def _pubchem2smiles(
         )
         for (i, _), val in zip(chunk, found):
             results[i] = val
-    return cast(flatten([clean_smiles(r, **kwargs) for r in results]), to=list)
+    return [
+        None if smiles is None else clean_smiles(smiles, **kwargs)
+        for smiles in results
+    ]
 
 
 @Converter(requires="chembl", provides="smiles", skip_cache=True, cost=10)
@@ -420,6 +420,8 @@ def _inchikey2chembl_id(
     inchikey: StrOrIterable,
     cache_dir: str | None = None,
 ) -> OptionalStrOrIterable:
+    if inchikey is None:
+        return None
     chembl_ids = [
         val["chembl_id"] 
         for val in _lookup_chembl_id(inchikey, cache_dir=cache_dir)
@@ -432,6 +434,8 @@ def _inchikey2cactus_name(
     inchikey: StrOrIterable,
     cache_dir: str | None = None,
 ) -> OptionalStrOrIterable:
+    if inchikey is None:
+        return None
     return _lookup_cactus_name(inchikey, cache_dir=cache_dir)
 
 
