@@ -259,3 +259,45 @@ def test_invalid_name_mode():
             input_representation="name",
             mode="invalid",
         )
+
+
+
+def test_pubchem_dataframe_conversion(monkeypatch):
+    import pandas as pd
+    from schemist.tables import converter
+
+    def lookup(query, **kwargs):
+        mapping = {
+            "1": "CC",
+            "2": "CCO",
+        }
+        return [
+            mapping.get(cid)
+            for cid in query.split(",")
+        ]
+
+    monkeypatch.setattr(
+        conv,
+        "_pubchem_smiles_lookup",
+        lookup,
+    )
+
+    df = pd.DataFrame({
+        "cid": [1, None, 2, 1],
+    })
+
+    errors, result = converter(
+        df,
+        column="cid",
+        input_representation="pubchem_id",
+        output_representation="smiles",
+    )
+
+    assert len(result) == len(df)
+    assert result["smiles"].fillna("").tolist() == [
+        "CC",
+        "",
+        "CCO",
+        "CC",
+    ]
+    assert errors["smiles"] == 1

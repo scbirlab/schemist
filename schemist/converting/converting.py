@@ -310,7 +310,7 @@ def _lookup_name_smiles(
                 f"for {name}: {e}"
             )
             continue
-        if smiles is not None:
+        if smiles:
             return smiles
     return None
 

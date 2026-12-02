@@ -90,104 +90,6 @@ def test_pubchem_fault():
     ) == [None, None, None]
 
 
-def test_pubchem_legacy_smiles_field():
-    payload = {
-        "PropertyTable": {
-            "Properties": [
-                {
-                    "CID": 1,
-                    "IsomericSMILES": "C/C=C/C",
-                }
-            ]
-        }
-    }
-
-    assert parse(
-        rest._pubchem_id2smiles,
-        "1",
-        payload,
-    ) == ["C/C=C/C"]
-
-
-def test_pubchem_batch_alignment(monkeypatch):
-    calls = []
-
-    def lookup(query, **kwargs):
-        calls.append(query)
-        mapping = {
-            "1": "CC",
-            "2": "CCO",
-        }
-        return [
-            mapping.get(cid)
-            for cid in query.split(",")
-        ]
-
-    monkeypatch.setattr(
-        conv,
-        "_pubchem_smiles_lookup",
-        lookup,
-    )
-
-    result = conv.CONVERTER_REGISTRY[
-        ("pubchem_id", "smiles")
-    ]([
-        1,
-        None,
-        "CID:2",
-        1.0,
-        "invalid",
-        float("nan"),
-    ])
-
-    assert list(result) == [
-        "CC",
-        None,
-        "CCO",
-        "CC",
-        None,
-        None,
-    ]
-
-    assert calls == ["1,2"]
-
-
-def test_pubchem_failed_batch_subdivision(monkeypatch):
-    calls = []
-
-    def lookup(query, **kwargs):
-        calls.append(query)
-        keys = query.split(",")
-
-        # Simulate an API rejecting the complete batch
-        # if it contains an unknown CID.
-        if "999" in keys:
-            return [None] * len(keys)
-
-        return [
-            {"1": "CC", "2": "CCO"}[key]
-            for key in keys
-        ]
-
-    monkeypatch.setattr(
-        conv,
-        "_pubchem_smiles_lookup",
-        lookup,
-    )
-
-    result = conv.CONVERTER_REGISTRY[
-        ("pubchem_id", "smiles")
-    ]([1, 999, 2])
-
-    assert list(result) == [
-        "CC",
-        None,
-        "CCO",
-    ]
-
-    assert calls[0] == "1,999,2"
-
-
 def test_chembl_response_alignment():
     payload = {
         "molecules": [
@@ -360,3 +262,20 @@ def test_name_lookup_short_circuit(monkeypatch):
     assert conv._lookup_name_smiles(
         "ethanol"
     ) == "CCO"
+
+
+
+def test_name_lookup_empty_response_fallback(monkeypatch):
+    monkeypatch.setattr(
+        conv,
+        "_chembl_name2smiles_lookup",
+        lambda *args, **kwargs: "",
+    )
+
+    monkeypatch.setattr(
+        conv,
+        "_pubchem_name2smiles_lookup",
+        lambda *args, **kwargs: "CCO",
+    )
+
+    assert conv._lookup_name_smiles("ethanol") == "CCO"

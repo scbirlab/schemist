@@ -86,12 +86,17 @@ def _desalter_re(d=SALT_WORDS):
 def _strip_counterions(name: str) -> str:
     if not name:
         return ""
-    x = name.lower()
-    # drop stereo/flags in parentheses
-    SALT_RE = _desalter_re()
-    # strip salts/hydrates + "salt"
-    x = SALT_RE.sub(" ", x)
-    return re.sub(r"\s+", " ", x).strip()
+
+    name = re.sub(r"\s+", " ", name).strip()
+    salt_re = _desalter_re()
+
+    while True:
+        stripped = salt_re.sub("", name).strip()
+
+        if stripped == name or not stripped:
+            return name
+
+        name = stripped
 
 
 @lru_cache(maxsize=1_000)

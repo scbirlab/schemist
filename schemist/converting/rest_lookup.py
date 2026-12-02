@@ -1,5 +1,7 @@
 """Tools for querying PubChem."""
 
+import re
+
 from requests import Response
 
 from ..typing import StrOrIterable
@@ -44,7 +46,7 @@ def _clean_cid(q) -> str | None:
     if q is None or isinstance(q, bool):
         return None
 
-    q = str(q).strip().upper().removeprefix("CID:")
+    q = str(q).strip().upper().removeprefix("CID:").strip()
     match = re.fullmatch(
         r"([0-9]+)(?:\.0+)?",
         q,
