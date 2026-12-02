@@ -5,7 +5,7 @@ OUTPUT=test/outputs
 [ -d "$OUTPUT" ] && rm -r "$OUTPUT"
 mkdir -p "$OUTPUT"
 
-printf 'name\naspirin\nkanamycin\nkanamycin sulfate\nrifampicin\nrifampin\nisoniazid\nxyzz' \
+printf 'name\naspirin\nkanamycin\nxyzz\nkanamycin sulfate\nrifampicin\nrifampin\nisoniazid' \
 | schemist convert -f CSV \
     --to smiles clogp \
     -c name \
