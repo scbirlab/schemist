@@ -3,15 +3,35 @@ import re
 
 # Common salt/hydrate words to strip for matching
 SALT_WORDS: tuple[str, ...] = (
-    "sodium salt", "hydrate", "dihydrate", "sodium", "maleate",
-    "potassium salt", 'disodium salt', "dichloride",
+    "sodium salt",
+    "disodium salt",
+    "potassium salt",
+    "calcium salt",
+    "magnesium salt",
+    "lithium salt",
+    "hydrochloride",
+    "dihydrochloride",
+    "trihydrochloride",
+    "hydrobromide",
+    "dihydrobromide",
+    "sulfate",
+    "sulphate",
+    "mesylate",
+    "tosylate",
+    "maleate",
+    "fumarate",
+    "tartrate",
+    "bitartrate",
+    "oxalate",
+    "succinate",
+    "hydrate",
+    "monohydrate",
+    "dihydrate",
+    "trihydrate",
+    "tetrahydrate",
     "pentahydrate",
-    "hydrochloride", "hydrobromide", "sulfate", "sulphate", "mesylate",
-    "tosylate", "phosphate", "nitrate", "acetate", "maleate", "fumarate",
-    "tartrate", "oxalate", "succinate", "bicarbonate", "bitartrate",
-    "sodium", "potassium", "calcium", "magnesium", "lithium",
-    "hydrate", "monohydrate", "dihydrate", "trihydrate", 
-    "hydrochloride monohydrate",
+    "hemihydrate",
+    "sesquihydrate",
 )
 
 # Parenthesised stereochemical descriptors, optionally with locants.
@@ -54,9 +74,12 @@ def _strip_stereo(name: str) -> str:
 
 @cache
 def _desalter_re(d=SALT_WORDS):
-    SALT_WORDS = sorted(d, key=len, reverse=True)
-    SALT_RE = re.compile(r"\b(?:%s)\b" % "|".join(map(re.escape, SALT_WORDS)), flags=re.I)
-    return SALT_RE
+    words = sorted(set(d), key=len, reverse=True)
+    alternatives = "|".join(map(re.escape, words))
+    return re.compile(
+        rf"\s+(?:{alternatives})\s*$",
+        flags=re.IGNORECASE,
+    )
 
 
 @lru_cache(maxsize=1_000)

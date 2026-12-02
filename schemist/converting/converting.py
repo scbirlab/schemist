@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 else:
     Mol = Any
 
-from ..cleaning import clean_mol, clean_smiles, sanitize_smiles_to_mol, DEFAULT_PH
+from ..cleaning import clean_mol, sanitize_smiles_to_mol, DEFAULT_PH
 from ..typing import StrOrIterable, OptionalStrOrIterable, OptionalMol, OptionalMolOrIterable, MolOrIterable
 from .rest_lookup import (
     _clean_cid,
@@ -41,6 +41,17 @@ from .utils import _strip_counterions, _strip_stereo
 
 CONVERTER_REGISTRY: dict[tuple[str, ...], Callable] = {}
 CONVERTER_COSTS: dict[tuple[str, ...], int] = {}
+
+_NAME_MODES = ("exact", "parent", "relaxed")
+
+
+def _validate_name_mode(mode: str) -> None:
+    if mode not in _NAME_MODES:
+        raise ValueError(
+            f"Name-to-SMILES mode must be one of "
+            f"{_NAME_MODES}, got {mode}"
+        )
+
 
 @dataclass(frozen=True)
 class Converter:
@@ -293,11 +304,14 @@ def _lookup_name_smiles(
                 p,
                 cache_dir=cache_dir,
             )
-        except requests.HTTPError:
+        except requests.exceptions.RequestException as e:
+            print_err(
+                f"[WARNING] {fn.__name__} failed "
+                f"for {name}: {e}"
+            )
             continue
-        else:
-            if smiles is not None:
-                return smiles
+        if smiles is not None:
+            return smiles
     return None
 
 
@@ -312,20 +326,17 @@ def _name2smiles(
     if not name:
         return None
     candidates = [name]
-    allowed = ("parent", "relaxed", "exact")
-    if mode not in allowed:
-        raise ValueError(f"Name-to-SMILES mode must be one of {allowed}, but was {mode}")
+    _validate_name_mode(mode)
     if mode in ("parent", "relaxed"):
         candidates.append(_strip_counterions(name))      # counterions, hydrates
     if mode == "relaxed":
         candidates.append(_strip_stereo(_strip_counterions(name)))
     for candidate in dict.fromkeys(candidates):          # dedupe, keep order
+        if not candidate:
+            continue
         smiles = _lookup_name_smiles(candidate, cache_dir=cache_dir)
         if smiles:
-            return clean_smiles(
-                smiles, 
-                skip_desalt=mode != "parent",
-            )
+            return smiles
     return None
 
 
@@ -358,8 +369,12 @@ def _pubchem2smiles(
     chunksize: int = 16,
     cache_dir: str | None = None,
     **kwargs
-) -> list[dict[str, None | int | str]]:
-    ids = cast(pubchem_id, to=list)
+) -> list[str | None]:
+    ids = [
+        _clean_cid(cid)
+        for cid in cast(pubchem_id, to=list)
+    ]
+
     results = [None for _ in ids]
 
     # only look up real keys, but keep results aligned with the input
@@ -378,9 +393,8 @@ def _pubchem2smiles(
 def _chembl2smiles(
     chembl: StrOrIterable,
     chunksize: int = 16,
-    cache_dir: str | None = None,
-    **kwargs
-) -> list[dict[str, None | int | str]]:
+    cache_dir: str | None = None
+) -> list[str | None]:
     ids = cast(chembl, to=list)
     results = [None for _ in ids]
     # only look up real keys, but keep results aligned with the input
@@ -618,7 +632,12 @@ def convert_string_representation(
         Also return the removed fragments as dot-separated SMILES under the key
         ``"smiles_salt"``. Forces dictionary output. Default: ``False``.
     **kwargs
-        Passed to the output conversion functions.
+        Passed to the applicable input and output converters.
+        For name inputs, ``mode`` controls name resolution:
+        ``exact`` uses the original name, ``parent`` permits
+        counterion removal, and ``relaxed`` additionally permits
+        removal of stereochemical descriptors. Relaxed matching
+        may change chemical identity.
 
     Returns
     =======
@@ -643,7 +662,8 @@ def convert_string_representation(
     {'smiles': [None, 'CCO'], 'smiles_salt': [None, None]}
 
     """
-
+    if input_representation.casefold() == "name":
+        _validate_name_mode(kwargs.get("mode", "exact"))
     mols = cast(_x2mol(cast(strings, to=list), input_representation, **kwargs), to=list)
     groups = [
         clean_mol(

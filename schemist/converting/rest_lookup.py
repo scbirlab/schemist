@@ -1,7 +1,5 @@
 """Tools for querying PubChem."""
 
-from urllib.parse import unquote
-
 from requests import Response
 
 from ..typing import StrOrIterable
@@ -40,34 +38,48 @@ def _inchikey2pubchem_name_id(
     return results
 
 
-def _clean_cid(q) -> str:
-    q = str(q).strip()
-    return q.split(":", 1)[1] if q.upper().startswith("CID:") else q
+
+def _clean_cid(q) -> str | None:
+    """Normalise a PubChem CID, or return None if invalid."""
+    if q is None or isinstance(q, bool):
+        return None
+
+    q = str(q).strip().upper().removeprefix("CID:")
+    match = re.fullmatch(
+        r"([0-9]+)(?:\.0+)?",
+        q,
+    )
+    if match is None:
+        return None
+
+    cid = int(match.group(1))
+    return str(cid) if cid > 0 else None
+
 
 
 @api_get(
-    url="https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/cid/{query}/property/SMILES/json",
+    url="https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/cid/{query}/property/IsomericSMILES/json",
     allow_error=True,
 )
 def _pubchem_id2smiles(
     query, 
     r: Response
-) -> list[dict[str, None | str]]:
+) -> list[str | None]:
 
     queries = [_clean_cid(q) for q in query.split(",")]
-    results = [None for _ in range(len(queries))]
+    default = [None] * len(queries)
+    if r.status_code == 404:
+        return default
     j = r.json()
     if "Fault" in j:
-        return results
+        return default
 
     compounds = j["PropertyTable"]["Properties"]
-    by_cid = {str(item["CID"]): item for item in compounds}
-    results = [
-        by_cid.get(q, {}).get("SMILES")
-        for q in queries
+    by_cid = {str(item["CID"]): item.get("SMILES") for item in compounds}
+    return [
+        by_cid.get(cid)
+        for cid in queries
     ]
-    return results
-
 
 
 @api_get(
@@ -155,17 +167,21 @@ def _chembl_name2smiles(
     query, 
     r: Response
 ):
+    if r.status_code == 404:
+        return None
     j = r.json()
     compounds = j.get("molecules", [])
-    query = unquote(query)
-    result = [
-        m for m in compounds 
-        if m.get("pref_name", "").casefold() == query.casefold()
-    ]
-    if len(result) > 0:
-        return result[0].get("molecule_structures", {}).get("canonical_smiles")
-    else:
-        return None
+    query = query.strip().casefold()
+    for compound in compounds:
+        name = compound.get("pref_name") or ""
+        if name.casefold() != query:
+            continue
+
+        structures = compound.get("molecule_structures") or {}
+        smiles = structures.get("canonical_smiles")
+        if smiles:
+            return smiles
+    return None
 
 @api_get(
     url="https://cactus.nci.nih.gov/chemical/structure/{query}/names",
