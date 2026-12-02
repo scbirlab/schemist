@@ -6,5 +6,7 @@ from .converting import (
     _smiles2mol,
     _x2mol, 
     _TO_FUNCTIONS,
-    _FROM_FUNCTIONS
+    _FROM_FUNCTIONS,
+    CONVERTER_REGISTRY,
+    CONVERTER_COSTS
 )

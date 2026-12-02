@@ -28,7 +28,8 @@ def api_get(
     cache_subdir: str | None = None,
     skip_cache: bool = False,
     allow_error: bool = False,
-    method: str = "GET"
+    method: str = "GET",
+    timeout: tuple[float] | None = None
 ) -> Callable[[str | None, dict | None], None]:
     default_params = default_params or {}
     url0 = url
@@ -62,11 +63,16 @@ def api_get(
                 params,
                 message=f"Downloading from '{url}' with the following parameters"
             )
+        method = method.upper()
+        request_kwargs = {
+            "method": method,
+            "headers": headers,
+            "timeout": (5., 30.) if timeout is None else timeout,
+        }
+        params_kw = "params" if method == "GET" else "json"
+        request_kwargs[request_kwargs] = params
         try:
-            if method.upper() == "GET":
-                r = requests.get(url, params=params, headers=headers)
-            else:  # e.g. POST: the parameters are sent as the JSON body
-                r = requests.request(method, url, json=params, headers=headers)
+            r = requests.request(**request_kwargs)
         except (
             requests.exceptions.ConnectionError,
             requests.exceptions.Timeout,
@@ -158,8 +164,6 @@ def api_get(
         if skip_cache:
             return api_call(*args, **kwargs)
         return cached_call(cache_dir or default_cache_dir)(*args, **kwargs)
-        
-    return wrapper
         
     return wrapper
 

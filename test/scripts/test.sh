@@ -13,6 +13,12 @@ printf 'name\naspirin\nkanamycin\nkanamycin sulfate\nrifampicin\nisoniazid\nxyzz
     --cache "$OUTPUT"/.cache-names \
     -o "$OUTPUT"/test-names.csv
 
+schemist convert "$OUTPUT"/test-names.csv \
+    --to smiles clogp \
+    -c name \
+    --representation name \
+    --cache "$OUTPUT"/.cache-names \
+    -o "$OUTPUT"/test-names.csv
 schemist convert test/data/AmpC_screen_table_2k.csv  \
     -f CSV \
     --cache "$OUTPUT"/.cache \

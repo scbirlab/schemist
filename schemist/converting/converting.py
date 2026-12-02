@@ -9,7 +9,8 @@ from inspect import Parameter, signature
 from itertools import count
 from urllib.parse import quote
 
-from carabiner import cast, flatten, print_err
+from carabiner import cast, print_err
+from carabiner.cast import flatten
 from carabiner.decorators import return_none_on_error, vectorize
 
 try:
@@ -88,7 +89,7 @@ class Converter:
 
 
 
-@Converter(requires="seq", provides="mol", vectorize=True)
+@Converter(requires="aa_seq", provides="mol", vectorize=True)
 def _seq2mol(s: str) -> OptionalMol:
     from rdkit.Chem import MolFromSequence
     return MolFromSequence(s, sanitize=True)
@@ -156,7 +157,7 @@ def _mol2clogp(
     return Crippen.MolLogP(m)
 
 
-@Converter(requires="mol", provides="inchikey_nonstandard", vectorize=True)
+@Converter(requires="mol", provides="nonstandard_inchikey", vectorize=True)
 def _mol2nonstandard_inchikey(
     m: Mol
 ) -> str:
@@ -167,7 +168,7 @@ def _mol2nonstandard_inchikey(
     )
 
 
-@Converter(requires="inchikey_nonstandard", provides="hash", vectorize=True)
+@Converter(requires="nonstandard_inchikey", provides="hash", vectorize=True)
 def _inchikey2hash(
     inchikey: str
 ) -> str:
@@ -212,7 +213,7 @@ def _mol2inchikey(
     return MolToInchiKey(m)
 
 
-@Converter(requires="mol", provides="random_smiles", vectorize=True)
+@Converter(requires="mol", provides="permuted_smiles", vectorize=True)
 def _mol2random_smiles(
     m: Mol
 ) -> str:
@@ -269,14 +270,23 @@ def _mol2tpsa(
     return rdMolDescriptors.CalcTPSA(m)
 
 
-@Converter(requires="name", provides="smiles", raise_errors=False, vectorize=True, skip_cache=True)
+@Converter(requires="name", provides="smiles", raise_errors=False, vectorize=True, skip_cache=True, cost=10)
 def _name2smiles(
     name: str,
+    mode: str = "exact",
     cache_dir: str | None = None,
 ) -> str | None:
-    name = name.strip()
+    name = name.strip().casefold()
     if not name:
         return None
+    if mode in ("parent", "relaxed"):
+        candidates.append(_strip_counterions(name))      # counterions, hydrates
+    if mode == "relaxed":
+        candidates.append(_strip_stereo(_strip_counterions(name)))
+    for candidate in dict.fromkeys(candidates):          # dedupe, keep order
+        smiles = _lookup_name_smiles(quote(candidate, safe=""), cache_dir=cache_dir)
+        if smiles:
+            return smiles
     return _lookup_name_smiles(quote(name, safe=""), cache_dir=cache_dir)
 
 
@@ -325,7 +335,7 @@ def _pubchem2smiles(
         )
         for (i, _), val in zip(chunk, found):
             results[i] = val
-    return flatten([clean_smiles(r["smiles"], **kwargs) for r in results])
+    return flatten([clean_smiles(r, **kwargs) for r in results])
 
 
 @Converter(requires="chembl", provides="smiles", skip_cache=True, cost=10)
@@ -336,7 +346,7 @@ def _chembl2smiles(
     **kwargs
 ) -> list[dict[str, None | int | str]]:
     ids = cast(chembl, to=list)
-    results = []
+    results = [None for _ in ids]
     # only look up real keys, but keep results aligned with the input
     valid = [(i, key) for i, key in enumerate(ids) if key is not None]
     for chunk in batched(valid, chunksize):
@@ -511,12 +521,14 @@ def _x2x0(
 
 def _x2mol(
     strings: StrOrIterable,
-    input_representation: str = "smiles"
+    input_representation: str = "smiles",
+    **kwargs
 ) -> OptionalMolOrIterable:
     return _x2x0(
         strings,
         input_representation=input_representation,
         output_representation="mol",
+        **kwargs,
     )
 
 
@@ -592,7 +604,7 @@ def convert_string_representation(
 
     """
 
-    mols = cast(_x2mol(cast(strings, to=list), input_representation), to=list)
+    mols = cast(_x2mol(cast(strings, to=list), input_representation, **kwargs), to=list)
     groups = [
         clean_mol(
             mol,

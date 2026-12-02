@@ -41,6 +41,11 @@ def _inchikey2pubchem_name_id(
     return results
 
 
+def _clean_cid(q) -> str:
+    q = str(q).strip()
+    return q.split(":", 1)[1] if q.upper().startswith("CID:") else q
+
+
 @api_get(
     url="https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/cid/{query}/property/SMILES/json",
     allow_error=True,
@@ -48,27 +53,21 @@ def _inchikey2pubchem_name_id(
 def _pubchem_id2smiles(
     query, 
     r: Response
-) -> list[dict[str, None | int | str]]:
+) -> list[dict[str, None | str]]:
+
+    queries = [_clean_cid(q) for q in query.split(",")]
+    default = {"pubchem_id": None, "smiles": None}
+    results = [default.copy() for _ in range(len(queries))]
+    if "Fault" in j or r.status_code == 404 or r.status_code in _OVERLOAD_CODES:
+        return results
 
     j = r.json()
-    query = query.split(",")
-    defaults = {"pubchem_id": None, "smiles": None}
-    if "Fault" in j or r.status_code == 404 or r.status_code in _OVERLOAD_CODES:
-        return [defaults for _ in range(len(query))]
-
     compounds = j["PropertyTable"]["Properties"]
-    results = []
-    for q in query:
-        this_result = [item for item in compounds if item["CID"] == q]
-
-        if len(this_result) > 0:
-            this_result = this_result[0]
-            results.append({
-                "pubchem_id": f"CID:{int(this_result.get('CID'))}",
-                "smiles": this_result.get('SMILES'), 
-            })
-        else:
-            results.append(defaults)
+    by_cid = {str(item["CID"]): item for item in compounds}
+    results = [
+        by_cid.get(q, {}).get("SMILES")
+        for q in queries
+    ]
     return results
 
 
@@ -154,9 +153,13 @@ def _chembl2smiles(
     compounds = j.get("molecules", [])
 
     results = []
+    by_id = {m["molecule_chembl_id"]: m for m in compounds}
     for q in query:
-        compound = next(m for m in compounds if m["molecule_chembl_id"] == q)
-        results.append(compound.get("molecule_structures", {}).get("canonical_smiles"))
+        compound = by_id.get(q)
+        results.append(
+            None if compound is None 
+            else compound.get("molecule_structures", {}).get("canonical_smiles")
+        )
 
     return results
 
