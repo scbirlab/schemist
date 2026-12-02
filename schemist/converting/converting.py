@@ -230,7 +230,7 @@ def _mol2random_smiles(
     )
 
 
-@Converter(requires="inchikey_nonstandard", provides="mnemonic", vectorize=True)
+@Converter(requires="nonstandard_inchikey", provides="mnemonic", vectorize=True)
 def _inchikey2mnemonic(
     inchikey: str
 ) -> str:
@@ -283,14 +283,14 @@ def _lookup_name_smiles(
     quoted = quote(name, safe="")
     fns = (
         # _cactus_name2smiles_lookup,  # sometimes inaccurate
-        _chembl_name2smiles_lookup,
-        _pubchem_name2smiles_lookup,
-        _opsin_name2smiles_lookup,
+        (_chembl_name2smiles_lookup, name),
+        (_pubchem_name2smiles_lookup, quoted),
+        (_opsin_name2smiles_lookup, quoted),
     )
-    for fn in fns:
+    for fn, p in fns:
         try:
             smiles = fn(
-                quoted,
+                p,
                 cache_dir=cache_dir,
             )
         except requests.HTTPError:
@@ -301,7 +301,7 @@ def _lookup_name_smiles(
     return None
 
 
-@Converter(requires="name", provides="smiles", raise_errors=False, vectorize=True, cost=10)
+@Converter(requires="name", provides="smiles", raise_errors=False, vectorize=True, skip_cache=True, cost=10)
 def _name2smiles(
     name: str,
     mode: str = "exact",
@@ -312,6 +312,9 @@ def _name2smiles(
     if not name:
         return None
     candidates = [name]
+    allowed = ("parent", "relaxed", "exact")
+    if mode not in allowed:
+        raise ValueError(f"Name-to-SMILES mode must be one of {allowed}, but was {mode}")
     if mode in ("parent", "relaxed"):
         candidates.append(_strip_counterions(name))      # counterions, hydrates
     if mode == "relaxed":
@@ -368,10 +371,7 @@ def _pubchem2smiles(
         )
         for (i, _), val in zip(chunk, found):
             results[i] = val
-    return [
-        None if smiles is None else clean_smiles(smiles, **kwargs)
-        for smiles in results
-    ]
+    return results
 
 
 @Converter(requires="chembl", provides="smiles", skip_cache=True, cost=10)
@@ -392,7 +392,7 @@ def _chembl2smiles(
         )
         for (i, _), val in zip(chunk, found):
             results[i] = val
-    return flatten([clean_smiles(r, **kwargs) for r in results])
+    return results
 
 
 @Converter(requires=("pubchem_id", "pubchem_name"), provides="pubchem_id", skip_cache=True, cost=10)
@@ -661,8 +661,10 @@ def convert_string_representation(
         output_representation = [output_representation]
 
     if not isinstance(output_representation, str) and isinstance(output_representation, Iterable):
-        outstrings = {rep_name: _mol2x(mols, rep_name, **kwargs) 
-                      for rep_name in output_representation}
+        outstrings = {
+            rep_name: _mol2x(mols, rep_name, **kwargs) 
+            for rep_name in output_representation
+        }
         if return_all_fragments:
             salts = [None if g is None else g.other_smiles for g in groups]
             # match vectorize: a single input gives scalar outputs

@@ -55,8 +55,7 @@ def _pubchem_id2smiles(
 ) -> list[dict[str, None | str]]:
 
     queries = [_clean_cid(q) for q in query.split(",")]
-    default = {"pubchem_id": None, "smiles": None}
-    results = [default.copy() for _ in range(len(queries))]
+    results = [None for _ in range(len(queries))]
     j = r.json()
     if "Fault" in j:
         return results
@@ -140,7 +139,7 @@ def _chembl2smiles(
         compound = by_id.get(q)
         results.append(
             None if compound is None 
-            else compound.get("molecule_structures", {}).get("canonical_smiles")
+            else (compound.get("molecule_structures") or {}).get("canonical_smiles")
         )
 
     return results
@@ -161,7 +160,7 @@ def _chembl_name2smiles(
     query = unquote(query)
     result = [
         m for m in compounds 
-        if m.get("pref_name").casefold() == query.casefold()
+        if m.get("pref_name", "").casefold() == query.casefold()
     ]
     if len(result) > 0:
         return result[0].get("molecule_structures", {}).get("canonical_smiles")
