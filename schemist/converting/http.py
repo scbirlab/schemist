@@ -29,7 +29,8 @@ def api_get(
     skip_cache: bool = False,
     allow_error: bool = False,
     method: str = "GET",
-    timeout: tuple[float] | None = None
+    timeout: tuple[float] | None = None,
+    absent_codes: frozenset[int] = frozenset({404})
 ) -> Callable[[str | None, dict | None], None]:
     default_params = default_params or {}
     url0 = url
@@ -91,7 +92,7 @@ def api_get(
             if not quiet:
                 print_err(f"[INFO] ({_try + 1} / {max_tries}) Tried {r.url}... {r.status_code}", end="")
             if not retry:
-                if not allow_error:
+                if not (allow_error and r.status_code in absent_codes):
                     r.raise_for_status()
                 if not quiet:
                     print_err(f"... ok")

@@ -26,6 +26,7 @@ else:
 from ..cleaning import clean_mol, clean_smiles, sanitize_smiles_to_mol, DEFAULT_PH
 from ..typing import StrOrIterable, OptionalStrOrIterable, OptionalMol, OptionalMolOrIterable, MolOrIterable
 from .rest_lookup import (
+    _clean_cid,
     _inchikey2pubchem_name_id, 
     _inchikey2cactus_name as _lookup_cactus_name,
     _inchikey2chembl_id as _lookup_chembl_id,
@@ -300,7 +301,7 @@ def _lookup_name_smiles(
     return None
 
 
-@Converter(requires="name", provides="smiles", raise_errors=False, vectorize=True, skip_cache=True, cost=10)
+@Converter(requires="name", provides="smiles", raise_errors=False, vectorize=True, cost=10)
 def _name2smiles(
     name: str,
     mode: str = "exact",
@@ -365,12 +366,12 @@ def _pubchem2smiles(
     valid = [(i, key) for i, key in enumerate(ids) if key is not None]
     for chunk in batched(valid, chunksize):
         found = _pubchem_smiles_lookup(
-            ",".join(str(key) for _, key in chunk),
+            ",".join(_clean_cid(key) for _, key in chunk),
             cache_dir=cache_dir,
         )
         for (i, _), val in zip(chunk, found):
             results[i] = val
-    return flatten([clean_smiles(r, **kwargs) for r in results])
+    return cast(flatten([clean_smiles(r, **kwargs) for r in results]), to=list)
 
 
 @Converter(requires="chembl", provides="smiles", skip_cache=True, cost=10)

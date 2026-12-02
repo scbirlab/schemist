@@ -7,8 +7,6 @@ from requests import Response
 from ..typing import StrOrIterable
 from .http import api_get
 
-_OVERLOAD_CODES = {500, 501, 503, 504}
-
 
 @api_get(
     url="https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/inchikey/{query}/property/Title,InchiKey/json",
@@ -22,7 +20,7 @@ def _inchikey2pubchem_name_id(
     j = r.json()
     query = query.split(",")
     defaults = {"pubchem_name": None, "pubchem_id": None}
-    if "Fault" in j or r.status_code == 404 or r.status_code in _OVERLOAD_CODES:
+    if "Fault" in j:
         return [defaults for _ in range(len(query))]
 
     compounds = j["PropertyTable"]["Properties"]
@@ -60,7 +58,7 @@ def _pubchem_id2smiles(
     default = {"pubchem_id": None, "smiles": None}
     results = [default.copy() for _ in range(len(queries))]
     j = r.json()
-    if "Fault" in j or r.status_code == 404 or r.status_code in _OVERLOAD_CODES:
+    if "Fault" in j:
         return results
 
     compounds = j["PropertyTable"]["Properties"]
@@ -116,7 +114,7 @@ def _inchikey2chembl_id(
         for info in chembl_info
     ]
     defaults = {"chembl_id": None}
-    if "Fault" in j or r.status_code == 404 or r.status_code in _OVERLOAD_CODES:
+    if "Fault" in j:
         return [defaults]
     else:
         return [{"chembl_id": result} for result in results]
@@ -126,7 +124,7 @@ def _inchikey2chembl_id(
     url="https://www.ebi.ac.uk/chembl/api/data/molecule",
     query_key="molecule_chembl_id__in",
     default_params={"limit": 0, "format": "json"},
-    allow_error=False,
+    allow_error=True,
 )
 def _chembl2smiles(
     query, 
@@ -152,7 +150,7 @@ def _chembl2smiles(
     url="https://www.ebi.ac.uk/chembl/api/data/molecule",
     query_key="pref_name__iexact",
     default_params={"limit": 0,  "format": "json"},
-    allow_error=False,
+    allow_error=True,
 )
 def _chembl_name2smiles(
     query, 
@@ -172,7 +170,7 @@ def _chembl_name2smiles(
 
 @api_get(
     url="https://cactus.nci.nih.gov/chemical/structure/{query}/names",
-    allow_error=False,
+    allow_error=True,
 )
 def _inchikey2cactus_name(
     query, 
