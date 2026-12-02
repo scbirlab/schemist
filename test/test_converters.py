@@ -23,6 +23,7 @@ REMOTE_FROM_NAMES = [
         and CONVERTER_COSTS[e] == 10 
         and isinstance(e[1], str)
 ]
+@pytest.mark.integration
 @pytest.mark.parametrize("edge", REMOTE_FROM_NAMES, ids=lambda e: "->".join(e))
 def test_name_converter_cardinality_and_nulls(tmpdir, edge):
     mols = ["aspirin", "rifampin", "kanamycin sulfate", None]
@@ -39,6 +40,7 @@ REMOTE_FROM_PUBCHEM = [
         and CONVERTER_COSTS[e] == 10 
         and isinstance(e[1], str)
 ]
+@pytest.mark.integration
 @pytest.mark.parametrize("edge", REMOTE_FROM_PUBCHEM, ids=lambda e: "->".join(e))
 def test_pubchem_converter_cardinality_and_nulls(tmpdir, edge):
     mols = [815, 123, None]
@@ -55,6 +57,7 @@ REMOTE_FROM_INCHIKEY = [
         and CONVERTER_COSTS[e] == 10 
         and isinstance(e[1], str)
 ]
+@pytest.mark.integration
 @pytest.mark.parametrize("edge", REMOTE_FROM_INCHIKEY, ids=lambda e: "->".join(e))
 def test_remote_inchikey_converter_cardinality_and_nulls(tmpdir, edge):
     mols = [
