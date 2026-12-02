@@ -1,6 +1,6 @@
 """Tools for processing tabular data."""
 
-from typing import TYPE_CHECKING, Any, Optional, Union
+from typing import TYPE_CHECKING, Any
 from collections.abc import Callable, Iterable, Mapping
 from functools import partial
 
@@ -8,27 +8,26 @@ try:
     from itertools import batched
 except ImportError:
     from carabiner.itertools import batched
+from carabiner import print_err
 from carabiner.cast import cast
-
 
 if TYPE_CHECKING:
     from pandas import DataFrame
 else:
     DataFrame = Any
 
-from .cleaning import clean_smiles, clean_selfies
+from .cleaning import clean_smiles, clean_selfies, DEFAULT_PH
 from .converting import convert_string_representation
 from .features import calculate_feature
 from .generating import sample_peptides_in_length_range, react
 from .splitting import split
-from .typing import DataSplits
+from .typing import DataSplits, OptionalStrOrIterable, StrOrIterable
 
 
 def _get_column_values(
     df: DataFrame, 
-    column: Union[str, list[str]]
+    column: StrOrIterable
 ):
-
     try:
         column_values = df[column]
     except KeyError:
@@ -37,16 +36,15 @@ def _get_column_values(
         return column_values
 
 
-def _get_error_tally(df: DataFrame, 
-                     cols: Union[str, list[str]]) -> dict[str, int]:
-
+def _get_error_tally(
+    df: DataFrame, 
+    cols: StrOrIterable
+) -> dict[str, int]:
     cols = cast(cols, to=list)
-
     try:
         tally = {col: (df[col].isna() | ~df[col]).sum() for col in cols}
     except TypeError:
         tally = {col: df[col].isna().sum() for col in cols}
-
     return tally
 
 
@@ -54,14 +52,15 @@ def converter(
     df: DataFrame,
     column: str = 'smiles',
     input_representation: str = 'smiles',
-    output_representation: Union[str, Iterable[str]] = 'smiles',
-    prefix: Optional[str] = None,
-    options: Optional[Mapping[str, Any]] = None,
+    output_representation: StrOrIterable = 'smiles',
+    prefix: str | None = None,
+    options: Mapping[str, ...] | None = None,
     skip_desalt: bool = False,
     return_all_fragments: bool = False,
     keep_H: bool = False,
     protonate: bool = False,
-    protonation_pH: float = 6.7,
+    protonation_pH: float = DEFAULT_PH,
+    cache_dir: str | None = None
 ) -> tuple[dict[str, int], DataFrame]:
     
     """Convert a column of chemical structures to other representations.
@@ -83,25 +82,38 @@ def converter(
     """
 
     prefix = prefix or ''  
-    options = options or {}
+    options = dict(options or {})
+    if cache_dir is not None:
+        options["cache_dir"] = cache_dir  # for web lookups (PubChem, UniChem, Cactus)
 
     column_values = _get_column_values(df, column)
 
     output_representation = cast(output_representation, to=list)
+    default_opts = {
+        "skip_desalt": skip_desalt,
+        "return_all_fragments": return_all_fragments,
+        "keep_H": keep_H,
+        "protonate": protonate,
+        "protonation_pH": protonation_pH,
+    }
     converters = convert_string_representation(
         column_values,
         output_representation=output_representation,
         input_representation=input_representation,
-        skip_desalt=skip_desalt,
-        return_all_fragments=return_all_fragments,
-        keep_H=keep_H,
-        protonate=protonate,
-        protonation_pH=protonation_pH,
-        **options,
+        **(default_opts | options),
     )
-    converted = {f"{prefix}{conversion_name}": cast(conversion, to=list) 
-                 for conversion_name, conversion in converters.items()}
-    df = df.assign(**converted)
+    none_col = [None] * df.shape[0]
+    converted = {
+        f"{prefix}{conversion_name}": cast(conversion, to=list)
+        if conversion is not None else none_col
+        for conversion_name, conversion in converters.items()
+    }
+    try:
+        df = df.assign(**converted)
+    except ValueError as e:
+        print_err(converted)
+        print_err({k: len(v) for k, v in converted.items()})
+        raise e
     tallied = [f"{prefix}{name}" for name in output_representation]
 
     return  _get_error_tally(df, tallied), df
@@ -111,12 +123,12 @@ def cleaner(
     df: DataFrame,
     column: str = 'smiles',
     input_representation: str = 'smiles',
-    prefix: Optional[str] = None,
+    prefix: str | None = None,
     skip_desalt: bool = False,
     return_all_fragments: bool = False,
     keep_H: bool = False,
     protonate: bool = False,
-    protonation_pH: float = 6.7,
+    protonation_pH: float = DEFAULT_PH,
 ) -> tuple[dict[str, int], DataFrame]:
     
     """Clean a column of chemical structures.
@@ -175,7 +187,7 @@ def featurizer(
     df: DataFrame, 
     feature_type: str,
     column: str = 'smiles',
-    ids: str | Iterable[str] | None = None,
+    ids: OptionalStrOrIterable = None,
     input_representation: str = 'smiles',
     prefix: str | None = None,
     **kwargs
@@ -227,7 +239,7 @@ def featurizer(
 
 
 def assign_groups(df: DataFrame, 
-                  grouper: Callable[[Union[str, Iterable[str]]], dict[str, tuple[int]]],
+                  grouper: Callable[[StrOrIterable], dict[str, tuple[int]]],
                   group_name: str = 'group',
                   column: str = 'smiles', 
                   input_representation: str = 'smiles',
@@ -276,8 +288,8 @@ def splitter(df: DataFrame,
 
 def reactor(df: DataFrame, 
             column: str = 'smiles', 
-            reaction: Union[str, Iterable[str]] = 'N_to_C_cyclization', 
-            prefix: Optional[str] = None,
+            reaction: StrOrIterable = 'N_to_C_cyclization', 
+            prefix: str | None = None,
             *args, **kwargs) -> tuple[dict[str, int], DataFrame]:
     
     """
@@ -291,8 +303,10 @@ def reactor(df: DataFrame,
 
     column_values = _get_column_values(df, column)
 
-    new_columns = {f"{prefix}{col}": list(_reactor(strings=column_values, *args, **kwargs))
-                   for col, _reactor in reactors.items()}
+    new_columns = {
+        f"{prefix}{col}": list(_reactor(strings=column_values, *args, **kwargs))
+        for col, _reactor in reactors.items()
+    }
     
     df = df.assign(**new_columns)
     
@@ -300,14 +314,14 @@ def reactor(df: DataFrame,
 
 
 def _peptide_table(max_length: int,
-                   min_length: Optional[int] = None,
+                   min_length: int | None = None,
                    by: int = 1,
-                   n: Optional[Union[float, int]] = None,
+                   n: float | int | None = None,
                    prefix: str = '',
                    suffix: str = '',
                    generator: bool = False, 
                    batch_size: int = 1000,
-                   *args, **kwargs) -> Union[DataFrame, Iterable]:
+                   *args, **kwargs) -> DataFrame | Iterable:
     
     min_length = min_length or max_length
 

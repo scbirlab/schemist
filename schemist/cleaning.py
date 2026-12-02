@@ -261,6 +261,10 @@ def clean_smiles(
     'CN'
     >>> clean_smiles("CN.Cl", skip_desalt=True)
     'CN.Cl'
+    >>> clean_smiles("NC[C@H]1O[C@H](O[C@H]2[C@H](O)[C@@H](O[C@H]3O[C@H](CO)[C@@H](O)[C@H](N)[C@H]3O)[C@H](N)C[C@@H]2N)[C@H](O)[C@@H](O)[C@@H]1O.O=S(=O)(O)O")
+    'NC[C@H]1O[C@H](O[C@H]2[C@H](O)[C@@H](O[C@H]3O[C@H](CO)[C@@H](O)[C@H](N)[C@H]3O)[C@H](N)C[C@@H]2N)[C@H](O)[C@@H](O)[C@@H]1O'
+    >>> clean_smiles("NC[C@H]1O[C@H](O[C@H]2[C@H](O)[C@@H](O[C@H]3O[C@H](CO)[C@@H](O)[C@H](N)[C@H]3O)[C@H](N)C[C@@H]2N)[C@H](O)[C@@H](O)[C@@H]1O.O=S(=O)(O)O", skip_desalt=True)
+    'NC[C@H]1O[C@H](O[C@H]2[C@H](O)[C@@H](O[C@H]3O[C@H](CO)[C@@H](O)[C@H](N)[C@H]3O)[C@H](N)C[C@@H]2N)[C@H](O)[C@@H](O)[C@@H]1O.O=S(=O)(O)O'
     >>> clean_smiles("CC(=O)[O-].[Na+]", return_all_fragments=True)
     MolGroup(parent='CC(=O)[O-]', other=('[Na+]',))
     >>> clean_smiles("CN.Cl", return_all_fragments=True).other_smiles

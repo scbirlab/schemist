@@ -17,6 +17,7 @@ from carabiner.pd import get_formats, write_stream
 from . import app_name, __version__
 
 from .converting import _TO_FUNCTIONS, _FROM_FUNCTIONS
+from .cleaning import DEFAULT_PH
 from .generating import AA, REACTIONS
 from .io import _mutate_df_stream
 from .tables import (
@@ -109,25 +110,26 @@ def _convert(args: Namespace) -> None:
     
     options = _option_parser(args.options)
     
-    error_tallies = _mutate_df_stream(input_file=args.input, 
-                                      output_file=args.output, 
-                                      function=partial(
-                                        converter, 
-                                        column=args.column, 
-                                        input_representation=args.representation, 
-                                        output_representation=args.to,
-                                        prefix=args.prefix,
-                                        options=options,
-                                        skip_desalt=args.skip_desalt,
-                                        return_all_fragments=args.salt_column,
-                                        keep_H=args.keep_H,
-                                        protonate=args.protonate,
-                                        protonation_pH=args.pH,
-                                    ),
-                                      file_format=args.format)
-    
+    error_tallies = _mutate_df_stream(
+        input_file=args.input, 
+        output_file=args.output, 
+        function=partial(
+            converter, 
+            column=args.column, 
+            input_representation=args.representation, 
+            output_representation=args.to,
+            prefix=args.prefix,
+            options=options,
+            skip_desalt=args.skip_desalt,
+            return_all_fragments=args.salt_column,
+            keep_H=args.keep_H,
+            protonate=args.protonate,
+            protonation_pH=args.pH,
+            cache_dir=args.cache_dir,
+        ),
+        file_format=args.format,
+    )
     _sum_tally(error_tallies)
-
     return None
 
 
@@ -343,6 +345,13 @@ def main() -> None:
                        type=FileType('r'), 
                        nargs='?',
                        help='Input columnar Excel, CSV or TSV file. Default: STDIN.')
+    cache_dir = CLIOption(
+        '--cache-dir',
+        type=str,
+        default=None,
+        help='Directory for cached web lookups (PubChem, UniChem, Cactus). '
+             'Default: the user cache directory.',
+    )
     representation = CLIOption('--representation', '-r', 
                        type=str,
                        default='SMILES',
@@ -356,12 +365,14 @@ def main() -> None:
                        default=None,
                        type=str,
                        help='Prefix to add to new column name. Default: no prefix')
-    to = CLIOption('--to', '-2', 
-                       type=str,
-                       default='SMILES',
-                       nargs='*',
-                       choices=upper_and_lower(_TO_FUNCTIONS),
-                       help='Format to convert to.')
+    to = CLIOption(
+        '--to', '-2', 
+        type=str,
+        default='SMILES',
+        nargs='*',
+        choices=upper_and_lower(_TO_FUNCTIONS),
+        help='Format to convert to.',
+    )
     options = CLIOption('--options', '-x', 
                        type=str,
                        default=None,
@@ -454,8 +465,8 @@ def main() -> None:
     pH = CLIOption(
         '--pH',
         type=float,
-        default=6.7,
-        help='pH for --protonate. Default: %(default)s',
+        default=DEFAULT_PH,
+        help='pH for --protonate.',
     )
 
     ## split
@@ -581,11 +592,15 @@ def main() -> None:
                        main=_clean,
                        options=[output, formatting, inputs, representation, column, prefix,
                                 skip_desalt, salt_column, keep_H, protonate, pH])
-    convert = CLICommand('convert', 
-                         description='Convert between string representations of chemical structures.',
-                         main=_convert,
-                         options=[output, formatting, inputs, representation, column, prefix, to, options,
-                                  skip_desalt, salt_column, keep_H, protonate, pH])
+    convert = CLICommand(
+        'convert', 
+        description='Convert between string representations of chemical structures.',
+        main=_convert,
+        options=[
+            output, formatting, inputs, representation, column, prefix, to, options,
+            cache_dir, skip_desalt, salt_column, keep_H, protonate, pH,
+        ],
+    )
     featurize = CLICommand(
         'featurize', 
         description='Convert between string representations of chemical structures.',
