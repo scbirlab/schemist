@@ -68,4 +68,4 @@ def test_remote_inchikey_converter_cardinality_and_nulls(tmpdir, edge):
     out = list(CONVERTER_REGISTRY[edge](mols, cache_dir=tmpdir))
     assert len(out) == len(mols)
     assert out[-1] is None
-    assert all(v is not None for v in out[:-1])
+    assert all([v is not None for v in out[:-1]])
