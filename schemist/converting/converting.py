@@ -294,8 +294,8 @@ def _lookup_name_smiles(
     quoted = quote(name, safe="")
     fns = (
         # _cactus_name2smiles_lookup,  # sometimes inaccurate
-        (_chembl_name2smiles_lookup, name),
         (_pubchem_name2smiles_lookup, quoted),
+        (_chembl_name2smiles_lookup, name),  # slower, and often 500s without cache
         (_opsin_name2smiles_lookup, quoted),
     )
     for fn, p in fns:
