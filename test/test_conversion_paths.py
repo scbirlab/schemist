@@ -46,7 +46,7 @@ def test_required_public_representations():
         "inchi",
         "name",
         "pubchem_id",
-        "chembl",
+        "chembl_id",
     }.issubset(_FROM_FUNCTIONS)
 
     assert {
@@ -166,7 +166,7 @@ def test_permuted_smiles_preserves_identity():
 
 
 @pytest.fixture(
-    params=["name", "pubchem_id", "chembl"]
+    params=["name", "pubchem_id", "chembl_id"]
 )
 def remote_salt(request, monkeypatch):
     representation = request.param

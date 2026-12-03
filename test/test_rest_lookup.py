@@ -200,8 +200,8 @@ def test_name_query_encoding(monkeypatch):
     ) == "CCO"
 
     assert calls == [
-        ("chembl", "test compound"),
         ("pubchem", "test%20compound"),
+        ("chembl", "test compound"),
         ("opsin", "test%20compound"),
     ]
 
@@ -245,12 +245,12 @@ def test_name_lookup_short_circuit(monkeypatch):
 
     monkeypatch.setattr(
         conv,
-        "_chembl_name2smiles_lookup",
+        "_pubchem_name2smiles_lookup",
         lambda *args, **kwargs: "CCO",
     )
     monkeypatch.setattr(
         conv,
-        "_pubchem_name2smiles_lookup",
+        "_chembl_name2smiles_lookup",
         unexpected,
     )
     monkeypatch.setattr(
