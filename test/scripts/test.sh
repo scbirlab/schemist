@@ -36,7 +36,7 @@ head -n11 "$OUTPUT"/test.csv \
 | SCHEMIST_CACHE="$OUTPUT"/.cache-env \
 schemist convert \
     -f CSV \
-    -2 chembl cactus_name \
+    -2 chembl_id cactus_name \
     -o "$OUTPUT"/test-cactus.csv
 
 schemist featurize "$OUTPUT"/test.csv \
