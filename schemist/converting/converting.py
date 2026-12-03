@@ -389,7 +389,7 @@ def _pubchem2smiles(
     return results
 
 
-@Converter(requires="chembl", provides="smiles", skip_cache=True, cost=10)
+@Converter(requires="chembl_id", provides="smiles", skip_cache=True, cost=10)
 def _chembl2smiles(
     chembl: StrOrIterable,
     chunksize: int = 16,
@@ -429,7 +429,7 @@ def _inchikey2pubchem_name(
     ])
 
 
-@Converter(requires="inchikey", provides="chembl", vectorize=True, cost=10)
+@Converter(requires="inchikey", provides="chembl_id", vectorize=True, cost=10)
 def _inchikey2chembl_id(
     inchikey: StrOrIterable,
     cache_dir: str | None = None,
