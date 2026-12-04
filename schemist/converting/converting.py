@@ -27,7 +27,8 @@ from ..cleaning import clean_mol, sanitize_smiles_to_mol, DEFAULT_PH
 from ..typing import StrOrIterable, OptionalStrOrIterable, OptionalMol, OptionalMolOrIterable, MolOrIterable
 from .rest_lookup import (
     _clean_cid,
-    _inchikey2pubchem_name_id, 
+    _inchikey2pubchem_name_id,
+    _lookup_chembl_from_pubchem,
     _inchikey2cactus_name as _lookup_cactus_name,
     _inchikey2chembl_id as _lookup_chembl_id,
     _pubchem_id2smiles as _pubchem_smiles_lookup,
@@ -315,7 +316,7 @@ def _lookup_name_smiles(
     return None
 
 
-@Converter(requires="name", provides="smiles", raise_errors=False, vectorize=True, skip_cache=True, cost=10)
+@Converter(requires="name", provides="smiles", raise_errors=False, vectorize=True, skip_cache=True, cost=20)
 def _name2smiles(
     name: str,
     mode: str = "exact",
@@ -389,7 +390,33 @@ def _pubchem2smiles(
     return results
 
 
-@Converter(requires="chembl_id", provides="smiles", skip_cache=True, cost=10)
+@Converter(requires="pubchem_id", provides="chembl_id", skip_cache=True, cost=10)
+def _pubchem2chembl(
+    pubchem_id: StrOrIterable,
+    chunksize: int = 16,
+    cache_dir: str | None = None,
+    **kwargs
+) -> list[str | None]:
+    ids = [
+        _clean_cid(cid)
+        for cid in cast(pubchem_id, to=list)
+    ]
+
+    results = [None for _ in ids]
+
+    # only look up real keys, but keep results aligned with the input
+    valid = [(i, key) for i, key in enumerate(ids) if key is not None]
+    for chunk in batched(valid, chunksize):
+        found = _lookup_chembl_from_pubchem(
+            ",".join(_clean_cid(key) for _, key in chunk),
+            cache_dir=cache_dir,
+        )
+        for (i, _), val in zip(chunk, found):
+            results[i] = val
+    return results
+
+
+@Converter(requires="chembl_id", provides="smiles", skip_cache=True, cost=20)
 def _chembl2smiles(
     chembl: StrOrIterable,
     chunksize: int = 16,
@@ -412,7 +439,7 @@ def _chembl2smiles(
 @Converter(requires=("pubchem_id", "pubchem_name"), provides="pubchem_id", skip_cache=True, cost=10)
 def _inchikey2pubchem_id(
     d: Iterable[Mapping[str, str]]
-) -> OptionalStrOrIterable:
+) -> list[str | None]:
     return flatten([
         val['pubchem_id'] 
         for val in d
@@ -422,18 +449,18 @@ def _inchikey2pubchem_id(
 @Converter(requires=("pubchem_id", "pubchem_name"), provides="pubchem_name", skip_cache=True, cost=10)
 def _inchikey2pubchem_name(
     d: Iterable[Mapping[str, str]]
-) -> OptionalStrOrIterable:
+) -> list[str | None]:
     return flatten([
         val['pubchem_name'] 
         for val in d
     ])
 
 
-@Converter(requires="inchikey", provides="chembl_id", vectorize=True, cost=10)
+@Converter(requires="inchikey", provides="chembl_id", vectorize=True, cost=80)
 def _inchikey2chembl_id(
-    inchikey: StrOrIterable,
+    inchikey: str,
     cache_dir: str | None = None,
-) -> OptionalStrOrIterable:
+) -> str | None:
     if inchikey is None:
         return None
     chembl_ids = [
@@ -443,7 +470,7 @@ def _inchikey2chembl_id(
     return flatten(chembl_ids) if chembl_ids else None
 
 
-@Converter(requires="inchikey", provides="cactus_name", vectorize=True, cost=10)
+@Converter(requires="inchikey", provides="cactus_name", vectorize=True, cost=20)
 def _inchikey2cactus_name(
     inchikey: StrOrIterable,
     cache_dir: str | None = None,

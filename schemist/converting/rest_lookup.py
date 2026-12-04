@@ -85,6 +85,34 @@ def _pubchem_id2smiles(
 
 
 @api_get(
+    url="https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/cid/{query}/synonyms/json",
+    allow_error=True,
+)
+def _lookup_chembl_from_pubchem(
+    query, 
+    r: Response
+) -> list[str | None]:
+
+    queries = [_clean_cid(q) for q in query.split(",")]
+    default = [None] * len(queries)
+    if r.status_code == 404:
+        return default
+    j = r.json()
+    if "Fault" in j:
+        return default
+
+    compounds = j["InformationList"]["Information"]
+    by_cid = {str(item["CID"]): next((
+        s for s in item.get("Synonym") 
+        if s.startswith("CHEMBL")
+    ), None) for item in compounds}
+    return [
+        by_cid.get(cid)
+        for cid in queries
+    ]
+
+
+@api_get(
     url="https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/name/{query}/property/IsomericSMILES,Title/json",
     allow_error=True,
 )
@@ -162,7 +190,7 @@ def _chembl2smiles(
 @api_get(
     url="https://www.ebi.ac.uk/chembl/api/data/molecule",
     query_key="pref_name__iexact",
-    default_params={"limit": 0,  "format": "json"},
+    default_params={"limit": 1,  "format": "json"},
     allow_error=True,
 )
 def _chembl_name2smiles(
