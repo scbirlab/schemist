@@ -109,26 +109,57 @@ def _clean(args: Namespace) -> None:
 def _convert(args: Namespace) -> None:
     
     options = _option_parser(args.options)
+
+    default_kwargs = {
+        "output_file": args.output,
+        "file_format": args.format,
+    }
+    default_fn_kwargs = {
+        "column": args.column, 
+        "input_representation": args.representation, 
+        "output_representation": args.to,
+        "prefix": args.prefix,
+        "options": options,
+        "skip_desalt": args.skip_desalt,
+        "return_all_fragments": args.salt_column,
+        "keep_H": args.keep_H,
+        "protonate": args.protonate,
+        "protonation_pH": args.pH,
+        "cache_dir": args.cache_dir,
+    }
     
-    error_tallies = _mutate_df_stream(
-        input_file=args.input, 
-        output_file=args.output, 
-        function=partial(
-            converter, 
-            column=args.column, 
-            input_representation=args.representation, 
-            output_representation=args.to,
-            prefix=args.prefix,
-            options=options,
-            skip_desalt=args.skip_desalt,
-            return_all_fragments=args.salt_column,
-            keep_H=args.keep_H,
-            protonate=args.protonate,
-            protonation_pH=args.pH,
-            cache_dir=args.cache_dir,
-        ),
-        file_format=args.format,
-    )
+    if args.line:
+        import pandas as pd
+        from tempfile import NamedTemporaryFile
+        df = pd.DataFrame({
+            args.representation: args.input,
+        })
+        with NamedTemporaryFile(suffix=".csv") as f:
+            df.to_csv(f, sep=",", index=False)
+            error_tallies = _mutate_df_stream(
+                input_file=f.name,
+                **default_kwargs,
+                function=partial(
+                    converter, 
+                    **(default_fn_kwargs | {"column": args.representation}),
+                ),
+            )
+    else:
+        if len(args.input) > 1:
+            raise ValueError(f"Can only take one file as input, but got {args.input}")
+        if len(args.input) == 0 or args.input[0] == "-":
+            _input = sys.stdin
+        else:
+            _input = args.input[0]
+        error_tallies = _mutate_df_stream(
+            input_file=_input,
+            **default_kwargs,
+            function=partial(
+                converter, 
+                **default_fn_kwargs,
+            ),
+        )
+
     _sum_tally(error_tallies)
     return None
 
@@ -340,11 +371,18 @@ def _react(args: Namespace) -> None:
 
 def main() -> None:
 
-    inputs = CLIOption('input', 
-                       default=sys.stdin,
-                       type=FileType('r'), 
-                       nargs='?',
-                       help='Input columnar Excel, CSV or TSV file. Default: STDIN.')
+    inputs = CLIOption(
+        'input', 
+        default=sys.stdin,
+        type=FileType('r'), 
+        nargs='?',
+        help='Input columnar Excel, CSV or TSV file. Default: STDIN.',
+    )
+    line_input = CLIOption(
+        '--line', "-i",
+        action="store_true",
+        help="Whether to take input as list of strings (instead of a file).",
+    )
     cache_dir = CLIOption(
         '--cache-dir',
         type=str,
@@ -597,7 +635,15 @@ def main() -> None:
         description='Convert between string representations of chemical structures.',
         main=_convert,
         options=[
-            output, formatting, inputs, representation, column, prefix, to, options,
+            CLIOption(
+                'input', 
+                default=[],
+                type=str, 
+                nargs='*',
+                help='Input columnar Excel, CSV or TSV file, or list of strings (if --line set). Default: STDIN.',
+            ),
+            line_input,
+            output, formatting, representation, column, prefix, to, options,
             cache_dir, skip_desalt, salt_column, keep_H, protonate, pH,
         ],
     )

@@ -60,10 +60,13 @@ def api_get(
         elif query is not None:
             url = url.format(query=query)
         if not quiet:
-            pprint_dict(
-                params,
-                message=f"Downloading from '{url}' with the following parameters"
-            )
+            if len(params) > 0:
+                pprint_dict(
+                    params,
+                    message=f"Downloading from '{url}' with the following parameters"
+                )
+            else:
+                print_err(f"Downloading from '{url}'")
         http_method = method.upper()
         request_kwargs = {
             "url": url,
@@ -90,7 +93,7 @@ def api_get(
             }
             error = None
             if not quiet:
-                print_err(f"[INFO] ({_try + 1} / {max_tries}) Tried {r.url}... {r.status_code}", end="")
+                print_err(f"[INFO] ({_try + 1} / {max_tries}) Tried '{r.url}'... {r.status_code}", end="")
             if not retry:
                 if not (allow_error and r.status_code in absent_codes):
                     r.raise_for_status()

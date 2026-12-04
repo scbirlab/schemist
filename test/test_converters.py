@@ -20,7 +20,7 @@ REMOTE_FROM_NAMES = [
     e for e in CONVERTER_REGISTRY
     if 
         e[0] == "name"
-        and CONVERTER_COSTS[e] == 10 
+        and CONVERTER_COSTS[e] >= 10 
         and isinstance(e[1], str)
 ]
 @pytest.mark.integration
@@ -37,7 +37,7 @@ REMOTE_FROM_PUBCHEM = [
     e for e in CONVERTER_REGISTRY
     if 
         e[0] == "pubchem_id"
-        and CONVERTER_COSTS[e] == 10 
+        and CONVERTER_COSTS[e] >= 10 
         and isinstance(e[1], str)
 ]
 @pytest.mark.integration
@@ -54,7 +54,7 @@ REMOTE_FROM_INCHIKEY = [
     e for e in CONVERTER_REGISTRY
     if 
         e[0] == "inchikey"
-        and CONVERTER_COSTS[e] == 10 
+        and CONVERTER_COSTS[e] >= 10 
         and isinstance(e[1], str)
 ]
 @pytest.mark.integration

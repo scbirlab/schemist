@@ -5,6 +5,29 @@ OUTPUT=test/outputs
 [ -d "$OUTPUT" ] && rm -r "$OUTPUT"
 mkdir -p "$OUTPUT"
 
+schemist convert -i \
+    ellipticine isoniazid aspirin xyzabc \
+    --to pubchem_id inchikey \
+    --representation name \
+    --cache "$OUTPUT"/.cache-names0 \
+    -o "$OUTPUT"/test-names-line-cid.csv
+
+schemist convert \
+    "$OUTPUT"/test-names-line-cid.csv \
+    --to chembl_id pubchem_name \
+    -c pubchem_id \
+    --representation pubchem_id \
+    --cache "$OUTPUT"/.cache-names0 \
+    -o "$OUTPUT"/test-names-line-chembl.csv
+
+schemist convert -i \
+    aspirin kanamycin xyzz "kanamycin sulfate" rifampicin rifampin isoniazid \
+    --to smiles clogp \
+    --representation name \
+    --cache "$OUTPUT"/.cache-names0 \
+    -o "$OUTPUT"/test-names-line.csv
+
+
 printf 'name\naspirin\nkanamycin\nxyzz\nkanamycin sulfate\nrifampicin\nrifampin\nisoniazid' \
 | schemist convert -f CSV \
     --to smiles clogp \
