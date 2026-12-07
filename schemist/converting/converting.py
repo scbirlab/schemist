@@ -397,6 +397,8 @@ def _pubchem2chembl(
     cache_dir: str | None = None,
     **kwargs
 ) -> list[str | None]:
+    import requests
+
     ids = [
         _clean_cid(cid)
         for cid in cast(pubchem_id, to=list)
@@ -407,11 +409,19 @@ def _pubchem2chembl(
     # only look up real keys, but keep results aligned with the input
     valid = [(i, key) for i, key in enumerate(ids) if key is not None]
     for chunk in batched(valid, chunksize):
-        found = _lookup_chembl_from_pubchem(
-            ",".join(_clean_cid(key) for _, key in chunk),
-            cache_dir=cache_dir,
-        )
-        for (i, _), val in zip(chunk, found):
+        query = ",".join(key for _, key in chunk)
+        try:
+            found = _lookup_chembl_from_pubchem(
+                query,
+                cache_dir=cache_dir,
+            )
+        except requests.exceptions.RequestException as e:
+            print_err(
+                f"[WARN] ChEMBL lookup failed "
+                f"for {query}: {e}"
+            )
+            continue
+        for (i, _), val in zip(chunk, found, strict=True):
             results[i] = val
     return results
 
