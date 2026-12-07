@@ -40,7 +40,12 @@ dependencies = [
 
 [project.optional-dependencies]
 protonate = ["dimorphite_dl>=2.1"]
-dev = ["schemist[protonate]", "pytest", "flake8"]
+dev = [
+  "schemist[protonate]", 
+  "pytest",
+  "pytest-rerunfailures",
+  "flake8",
+]
 
 [project.urls]
 "Homepage" = "https://github.com/scbirlab/schemist"
@@ -65,6 +70,7 @@ build-backend = "setuptools.build_meta"
 
 
 [tool.pytest.ini_options]
+addopts = '-m "not integration"'
 markers = [
     "integration: tests requiring external network services",
 ]
