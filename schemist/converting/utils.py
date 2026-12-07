@@ -36,7 +36,14 @@ SALT_WORDS: tuple[str, ...] = (
 
 # Parenthesised stereochemical descriptors, optionally with locants.
 _STEREO_DESCRIPTOR = r"(?:\d+[a-z]?)?(?:RS|SR|R|S|E|Z|D|L)"
-_STEREO_PREFIX = r"^(?:D,L|DL|D|L|R|S|E|Z|rac|cis|trans|[+±])-\s*"
+# Common optical rotation and racemic descriptors.
+_ROTATION_DESCRIPTOR = r"(?:\+\s*/\s*[-−]|\+\s*[-−]|[+\-−±])"
+# Standalone stereochemical prefixes.
+_STEREO_PREFIX = (
+    r"^(?:D,L|DL|D|L|R|S|E|Z|RS|SR|"
+    r"rac(?:emic)?|cis|trans|"
+    rf"{_ROTATION_DESCRIPTOR})-\s*"
+)
 
 @cache
 def _stereo_re(
@@ -45,9 +52,9 @@ def _stereo_re(
 ):
     STEREO_PARENS_RE = re.compile(
         rf"\(\s*(?:"
-        rf"{desc}"
-        rf"(?:\s*,\s*{desc})*"
-        rf"|[+\-±]|rac"
+        rf"{desc}(?:\s*,\s*{desc})*"
+        rf"|{_ROTATION_DESCRIPTOR}"
+        rf"|rac(?:emic)?"
         rf")\s*\)\s*-?",
         flags=re.IGNORECASE,
     )
@@ -64,10 +71,10 @@ def _stereo_re(
 def _strip_stereo(name: str) -> str:
     if not name:
         return ""
-    STEREO_PARENS_RE, STEREO_PREFIX_RE = _stereo_re()
+    stereo_parens_re, stereo_prefix_re = _stereo_re()
     name = name.strip()
-    name = STEREO_PARENS_RE.sub("", name)
-    name = STEREO_PREFIX_RE.sub("", name)
+    name = stereo_parens_re.sub("", name).strip()
+    name = stereo_prefix_re.sub("", name)
 
     return re.sub(r"\s+", " ", name).strip()
 

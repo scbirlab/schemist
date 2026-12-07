@@ -324,28 +324,68 @@ def _lookup_name_smiles(
     return None
 
 
-@Converter(requires="name", provides="smiles", raise_errors=False, vectorize=True, skip_cache=True, cost=20)
+def _name_candidates(
+    name: str,
+    mode: str = "exact",
+) -> list[str]:
+    """Generate candidate names in decreasing order of specificity."""
+
+    _validate_name_mode(mode)
+
+    name = name.strip()
+    if not name:
+        return []
+
+    candidates = [name]
+
+    if mode in ("parent", "relaxed"):
+        parent = _strip_counterions(name)
+        candidates.append(parent)
+
+    if mode == "relaxed":
+        # Remove stereochemical annotations while retaining salts.
+        stereo_free = _strip_stereo(name)
+        candidates.append(stereo_free)
+
+        # Remove stereo and salt descriptors in both orders.
+        candidates.extend((
+            _strip_counterions(stereo_free),
+            _strip_stereo(parent),
+            _strip_counterions(_strip_stereo(parent)),
+        ))
+
+    # Deduplicate, preserving lookup order.
+    return list(dict.fromkeys(
+        candidate for candidate in candidates if candidate
+    ))
+
+
+@Converter(
+    requires="name",
+    provides="smiles",
+    raise_errors=False,
+    vectorize=True,
+    skip_cache=True,
+    cost=20,
+)
 def _name2smiles(
     name: str,
     mode: str = "exact",
     cache_dir: str | None = None,
-    **kwargs
+    **kwargs,
 ) -> str | None:
-    name = name.strip()
-    if not name:
+
+    if not isinstance(name, str):
         return None
-    candidates = [name]
-    _validate_name_mode(mode)
-    if mode in ("parent", "relaxed"):
-        candidates.append(_strip_counterions(name))      # counterions, hydrates
-    if mode == "relaxed":
-        candidates.append(_strip_stereo(_strip_counterions(name)))
-    for candidate in dict.fromkeys(candidates):          # dedupe, keep order
-        if not candidate:
-            continue
-        smiles = _lookup_name_smiles(candidate, cache_dir=cache_dir)
+
+    for candidate in _name_candidates(name, mode=mode):
+        smiles = _lookup_name_smiles(
+            candidate,
+            cache_dir=cache_dir,
+        )
         if smiles:
             return smiles
+
     return None
 
 
