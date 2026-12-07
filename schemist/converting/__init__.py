@@ -5,6 +5,7 @@ from .converting import (
     _mol2x,
     _smiles2mol,
     _x2mol, 
+    _format_conversion_path,
     _TO_FUNCTIONS,
     _FROM_FUNCTIONS,
     CONVERTER_REGISTRY,

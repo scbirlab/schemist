@@ -9,14 +9,18 @@ import os
 import sys
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 
-from carabiner import pprint_dict, upper_and_lower
+from carabiner import pprint_dict, upper_and_lower, print_err
 from carabiner.cliutils import clicommand, CLIOption, CLICommand, CLIApp
 from carabiner.itertools import tenumerate
 from carabiner.pd import get_formats, write_stream
 
 from . import app_name, __version__
 
-from .converting import _TO_FUNCTIONS, _FROM_FUNCTIONS
+from .converting import (
+    _TO_FUNCTIONS,
+    _FROM_FUNCTIONS,
+    _format_conversion_path
+)
 from .cleaning import DEFAULT_PH
 from .generating import AA, REACTIONS
 from .io import _mutate_df_stream
@@ -31,6 +35,7 @@ from .tables import (
     reactor,
 )
 from .splitting import _SPLITTERS, _GROUPED_SPLITTERS
+
 
 def _option_parser(x: Iterable[str] | None) -> dict[str, ...]:
     from ast import literal_eval
@@ -103,10 +108,45 @@ def _clean(args: Namespace) -> None:
     return None
 
 
+def _report_conversion_paths(
+    input_representation: str,
+    output_representations: Iterable[str],
+) -> None:
+    """Report conversion routes before processing input data."""
+
+    if isinstance(output_representations, str):
+        output_representations = [output_representations]
+
+    print_err("[INFO] Selected conversion paths:")
+
+    print_err(
+        "  Input: "
+        + _format_conversion_path(
+            input_representation,
+            "mol",
+        )
+    )
+
+    print_err("  Molecular cleaning")
+
+    for representation in output_representations:
+        print_err(
+            "  Output: "
+            + _format_conversion_path(
+                "mol",
+                representation,
+            )
+        )
+
+
 @clicommand(message="Converting between string representations with the following parameters")
 def _convert(args: Namespace) -> None:
     
     options = _option_parser(args.options)
+    _report_conversion_paths(
+        args.representation,
+        args.to,
+    )
 
     default_kwargs = {
         "output_file": args.output,

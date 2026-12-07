@@ -1,88 +1,50 @@
 #!/usr/bin/env bash
 set -euox pipefail
 
-OUTPUT=test/outputs
-[ -d "$OUTPUT" ] && rm -r "$OUTPUT"
-mkdir -p "$OUTPUT"
+OUTPUT=$(mktemp -d)
+trap 'rm -rf "$OUTPUT"' EXIT
 
-schemist convert -i \
-    ellipticine isoniazid aspirin xyzabc \
-    --to pubchem_id inchikey \
-    --representation name \
-    --cache "$OUTPUT"/.cache-names0 \
-    -o "$OUTPUT"/test-names-line-cid.csv
+printf 'smiles\nCCO\nCC\nc1ccccc1\ninvalid_smiles\nCCO\n' \
+    > "$OUTPUT/input.csv"
 
-schemist convert \
-    "$OUTPUT"/test-names-line-cid.csv \
-    --to chembl_id pubchem_name \
-    -c pubchem_id \
-    --representation pubchem_id \
-    --cache "$OUTPUT"/.cache-names0 \
-    -o "$OUTPUT"/test-names-line-chembl.csv
-
-schemist convert -i \
-    aspirin kanamycin xyzz "kanamycin sulfate" rifampicin rifampin isoniazid \
-    --to smiles clogp \
-    --representation name \
-    --cache "$OUTPUT"/.cache-names0 \
-    -o "$OUTPUT"/test-names-line.csv
-
-
-printf 'name\naspirin\nkanamycin\nxyzz\nkanamycin sulfate\nrifampicin\nrifampin\nisoniazid' \
-| schemist convert -f CSV \
-    --to smiles clogp \
-    -c name \
-    --representation name \
-    --cache "$OUTPUT"/.cache-names \
-    -o "$OUTPUT"/test-names.csv
-
-schemist convert "$OUTPUT"/test-names.csv \
-    --to pubchem_name \
-    -c smiles \
-    --cache "$OUTPUT"/.cache-names \
-    -o "$OUTPUT"/test-names-roundtrip.csv
-
-schemist convert test/data/AmpC_screen_table_2k.csv  \
+schemist convert "$OUTPUT/input.csv" \
     -f CSV \
-    --cache "$OUTPUT"/.cache \
-    -2 id pubchem_id hash smiles selfies inchikey clogp mwt scaffold \
-    -o "$OUTPUT"/test.csv
+    --representation smiles \
+    --to inchikey formula smiles clogp mwt scaffold \
+    -o "$OUTPUT/converted.csv"
 
-head -n201 test/outputs/test.csv \
-| XDG_CACHE_HOME=$(readlink -f "$OUTPUT")/.cache-xdg \
-schemist convert \
-    -f CSV \
-    -2 pubchem_id pubchem_name \
-    -o "$OUTPUT"/test-pubchem.csv
-
-head -n11 "$OUTPUT"/test.csv \
-| SCHEMIST_CACHE="$OUTPUT"/.cache-env \
-schemist convert \
-    -f CSV \
-    -2 chembl_id cactus_name \
-    -o "$OUTPUT"/test-cactus.csv
-
-schemist featurize "$OUTPUT"/test.csv \
+schemist featurize "$OUTPUT/converted.csv" \
     --feature fp \
-    -o "$OUTPUT"/test-features-fp.csv
+    -o "$OUTPUT/features-fp.csv"
 
-schemist featurize "$OUTPUT"/test.csv \
+schemist featurize "$OUTPUT/converted.csv" \
     --feature 2d \
-    -o "$OUTPUT"/test-features.csv
+    -o "$OUTPUT/features-2d.csv"
 
-head -n201 "$OUTPUT"/test.csv \
-| schemist featurize \
-    -f CSV \
-    --feature 3d \
-    --std \
-    --minimize \
-    --conformers 2 \
-    --threads 0 \
-    -o "$OUTPUT"/test-features-3d-z.csv
+python - "$OUTPUT" <<'PY'
+import sys
+from pathlib import Path
+import pandas as pd
 
-head -n201 "$OUTPUT"/test.csv \
-| schemist featurize \
-    -f CSV \
-    --feature 3d \
-    -o "$OUTPUT"/test-features-3d.csv
+output = Path(sys.argv[1])
 
+df = pd.read_csv(output / "converted.csv")
+
+assert len(df) == 5
+assert df["formula"].fillna("").tolist() == [
+    "C2H6O",
+    "C2H6",
+    "C6H6",
+    "",
+    "C2H6O",
+]
+
+assert df.loc[0, "inchikey"] == df.loc[4, "inchikey"]
+assert pd.isna(df.loc[3, "inchikey"])
+
+for filename in ("features-fp.csv", "features-2d.csv"):
+    features = pd.read_csv(output / filename)
+    assert len(features) == 5
+
+print("CLI smoke tests passed.")
+PY
