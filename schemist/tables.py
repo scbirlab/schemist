@@ -107,20 +107,23 @@ def converter(
         column_values,
         output_representation=output_representation,
         input_representation=input_representation,
-        **(default_opts | options),
+        **(default_opts | options | {"return_batch": True}),
     )
-    none_col = [None] * df.shape[0]
+
     converted = {
-        f"{prefix}{conversion_name}": cast(conversion, to=list)
-        if conversion is not None else none_col
-        for conversion_name, conversion in converters.items()
+        f"{prefix}{name}": values
+        for name, values in converters.items()
     }
-    try:
-        df = df.assign(**converted)
-    except ValueError as e:
-        print_err(converted)
-        print_err({k: len(v) for k, v in converted.items()})
-        raise e
+
+    for name, values in converted.items():
+        if len(values) != len(df):
+            raise ValueError(
+                f"Conversion output {name!r} contains "
+                f"{len(values)} values for a table "
+                f"containing {len(df)} rows."
+            )
+
+    df = df.assign(**converted)
     tallied = [f"{prefix}{name}" for name in output_representation]
 
     return  _get_error_tally(df, tallied), df
