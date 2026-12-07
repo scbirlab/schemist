@@ -260,6 +260,14 @@ def _mol2mwt(
     m: Mol
 ) -> float:
     from rdkit.Chem import Descriptors
+    return Descriptors.MolWt(m)
+
+
+@Converter(requires="mol", provides="exact_mwt", vectorize=True)
+def _mol2mwt(
+    m: Mol
+) -> float:
+    from rdkit.Chem import Descriptors
     return Descriptors.ExactMolWt(m)
 
 
@@ -316,28 +324,63 @@ def _lookup_name_smiles(
     return None
 
 
-@Converter(requires="name", provides="smiles", raise_errors=False, vectorize=True, skip_cache=True, cost=20)
+def _name_candidates(
+    name: str,
+    mode: str = "exact",
+) -> list[str]:
+    """Generate candidate names in decreasing order of specificity."""
+
+    _validate_name_mode(mode)
+
+    name = name.strip()
+    if not name:
+        return []
+
+    candidates = [name]
+
+    if mode in ("parent", "relaxed"):
+        parent = _strip_counterions(name)
+        candidates.append(parent)
+
+    if mode == "relaxed":
+        relaxed = _strip_stereo(parent)
+
+        candidates.extend((
+            relaxed,
+            _strip_counterions(relaxed),
+        ))
+
+    return list(dict.fromkeys(
+        candidate for candidate in candidates if candidate
+    ))
+
+
+@Converter(
+    requires="name",
+    provides="smiles",
+    raise_errors=False,
+    vectorize=True,
+    skip_cache=True,
+    cost=20,
+)
 def _name2smiles(
     name: str,
     mode: str = "exact",
     cache_dir: str | None = None,
-    **kwargs
+    **kwargs,
 ) -> str | None:
-    name = name.strip()
-    if not name:
+
+    if not isinstance(name, str):
         return None
-    candidates = [name]
-    _validate_name_mode(mode)
-    if mode in ("parent", "relaxed"):
-        candidates.append(_strip_counterions(name))      # counterions, hydrates
-    if mode == "relaxed":
-        candidates.append(_strip_stereo(_strip_counterions(name)))
-    for candidate in dict.fromkeys(candidates):          # dedupe, keep order
-        if not candidate:
-            continue
-        smiles = _lookup_name_smiles(candidate, cache_dir=cache_dir)
+
+    for candidate in _name_candidates(name, mode=mode):
+        smiles = _lookup_name_smiles(
+            candidate,
+            cache_dir=cache_dir,
+        )
         if smiles:
             return smiles
+
     return None
 
 
@@ -397,6 +440,8 @@ def _pubchem2chembl(
     cache_dir: str | None = None,
     **kwargs
 ) -> list[str | None]:
+    import requests
+
     ids = [
         _clean_cid(cid)
         for cid in cast(pubchem_id, to=list)
@@ -407,11 +452,19 @@ def _pubchem2chembl(
     # only look up real keys, but keep results aligned with the input
     valid = [(i, key) for i, key in enumerate(ids) if key is not None]
     for chunk in batched(valid, chunksize):
-        found = _lookup_chembl_from_pubchem(
-            ",".join(_clean_cid(key) for _, key in chunk),
-            cache_dir=cache_dir,
-        )
-        for (i, _), val in zip(chunk, found):
+        query = ",".join(key for _, key in chunk)
+        try:
+            found = _lookup_chembl_from_pubchem(
+                query,
+                cache_dir=cache_dir,
+            )
+        except requests.exceptions.RequestException as e:
+            print_err(
+                f"[WARN] ChEMBL lookup failed "
+                f"for {query}: {e}"
+            )
+            continue
+        for (i, _), val in zip(chunk, found, strict=True):
             results[i] = val
     return results
 

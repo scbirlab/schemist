@@ -1,11 +1,16 @@
 """Tools for querying PubChem."""
 
+from functools import cache
 import re
 
 from requests import Response
 
 from ..typing import StrOrIterable
 from .http import api_get
+
+@cache
+def _chembl_re():
+    return re.compile(r"CHEMBL[0-9]+")
 
 
 @api_get(
@@ -102,10 +107,18 @@ def _lookup_chembl_from_pubchem(
         return default
 
     compounds = j["InformationList"]["Information"]
-    by_cid = {str(item["CID"]): next((
-        s for s in item.get("Synonym") 
-        if s.startswith("CHEMBL")
-    ), None) for item in compounds}
+    by_cid = {
+        str(item["CID"]): next((
+            s for s in (item.get("Synonym") or []) 
+            if (
+                isinstance(s, str) 
+                and s.startswith("CHEMBL") 
+                and re.fullmatch(_chembl_re(), s)
+            )
+        ), None) 
+        for item in compounds
+        if item.get("CID") is not None
+    }
     return [
         by_cid.get(cid)
         for cid in queries
