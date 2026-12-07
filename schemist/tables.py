@@ -42,7 +42,14 @@ def _get_error_tally(
 ) -> dict[str, int]:
     cols = cast(cols, to=list)
     try:
-        tally = {col: (df[col].isna() | ~df[col]).sum() for col in cols}
+        tally = {col: int(
+            (
+                df[col].isna()
+                | df[col].map(
+                    lambda x: isinstance(x, str) and not x.strip()
+                )
+            ).sum()
+        ) for col in cols}
     except TypeError:
         tally = {col: df[col].isna().sum() for col in cols}
     return tally

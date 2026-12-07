@@ -33,29 +33,27 @@ from .tables import (
 from .splitting import _SPLITTERS, _GROUPED_SPLITTERS
 
 def _option_parser(x: Iterable[str] | None) -> dict[str, ...]:
+    from ast import literal_eval
 
     options = {}
 
     try:
         for opt in x:
-
             try:
-                key, value = opt.split('=')
+                key, value = opt.split('=', 1)
             except ValueError:
                 raise ValueError(f"Option {opt} is misformatted. It should be in the format keyword=value.")
             
             try:
-                value = int(value)
-            except ValueError:
+                value = literal_eval(value)
+            except (ValueError, SyntaxError):
                 try:
                     value = float(value)
                 except ValueError:
                     pass
 
-            options[key] = value
-
+            options[key.strip()] = value
     except TypeError:
-        
         pass
 
     return options

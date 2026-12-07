@@ -21,7 +21,7 @@ from .. import app_name, __version__, __author__
 def api_get(
     f: Callable[[str, Response], ...],
     url: str,
-    max_tries: int = 3,
+    max_tries: int = 5,
     query_key: str | None = None,
     default_params: Mapping[str, ...] | None = None,
     cache_dir: str = CACHE_DIR,
@@ -48,7 +48,7 @@ def api_get(
         query=None, 
         params=None,
         quiet: bool = False,
-        wait: float = .2,
+        wait: float = .5,
         _try: int = 0,
         *args, **kwargs
     ):
@@ -63,10 +63,10 @@ def api_get(
             if len(params) > 0:
                 pprint_dict(
                     params,
-                    message=f"Downloading from '{url}' with the following parameters"
+                    message=f"Fetching from '{url}' with the following parameters"
                 )
             else:
-                print_err(f"Downloading from '{url}'")
+                print_err(f"Fetching from '{url}'")
         http_method = method.upper()
         request_kwargs = {
             "url": url,
@@ -121,7 +121,7 @@ def api_get(
                     wait * 2.,
                 )
             if not quiet:
-                print_err(f"[INFO] Tried {next_try} / {max_tries} times...", end=" ")
+                print_err(f"[INFO] ({next_try} / {max_tries}) Tried '{r.url}' unsuccessfully, waiting {wait:.1f} s", end=" ")
             time.sleep(next_wait)
             return api_call(
                 query=query, 
@@ -140,6 +140,7 @@ def api_get(
     api_call.__name__ = f"{f.__name__}_api_call"
     api_call.__qualname__ = f"{f.__qualname__}_api_call"
 
+
     def cached_call(runtime_cache_dir):
         if cache_subdir is not None:
             runtime_cache_dir = os.path.join(
@@ -156,7 +157,6 @@ def api_get(
             ignore=["quiet", "wait", "_try"],
         )
     
-
     default_cache_dir = cache_dir
 
     @wraps(f)
