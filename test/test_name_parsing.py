@@ -66,7 +66,6 @@ def test_relaxed_name_candidates_reverse_order():
     assert _name_candidates(name, mode="relaxed") == [
         name,
         "PROPRANOLOL (+/-)",
-        "PROPRANOLOL HYDROCHLORIDE",
         "PROPRANOLOL",
     ]
 

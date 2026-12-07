@@ -343,18 +343,13 @@ def _name_candidates(
         candidates.append(parent)
 
     if mode == "relaxed":
-        # Remove stereochemical annotations while retaining salts.
-        stereo_free = _strip_stereo(name)
-        candidates.append(stereo_free)
+        relaxed = _strip_stereo(parent)
 
-        # Remove stereo and salt descriptors in both orders.
         candidates.extend((
-            _strip_counterions(stereo_free),
-            _strip_stereo(parent),
-            _strip_counterions(_strip_stereo(parent)),
+            relaxed,
+            _strip_counterions(relaxed),
         ))
 
-    # Deduplicate, preserving lookup order.
     return list(dict.fromkeys(
         candidate for candidate in candidates if candidate
     ))
