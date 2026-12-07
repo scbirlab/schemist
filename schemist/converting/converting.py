@@ -260,6 +260,14 @@ def _mol2mwt(
     m: Mol
 ) -> float:
     from rdkit.Chem import Descriptors
+    return Descriptors.MolWt(m)
+
+
+@Converter(requires="mol", provides="exact_mwt", vectorize=True)
+def _mol2mwt(
+    m: Mol
+) -> float:
+    from rdkit.Chem import Descriptors
     return Descriptors.ExactMolWt(m)
 
 
