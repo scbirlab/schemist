@@ -11,7 +11,7 @@ from urllib.parse import quote
 
 from carabiner import cast, print_err
 from carabiner.cast import flatten
-from carabiner.decorators import return_none_on_error, vectorize
+from carabiner.decorators import return_none_on_error
 
 try:
     from itertools import batched
@@ -54,6 +54,29 @@ def _validate_name_mode(mode: str) -> None:
         )
 
 
+def _vectorize(fn: Callable) -> Callable:
+    """Apply a scalar converter without collapsing batch dimensions.
+
+    Scalar inputs produce scalar outputs. Iterable inputs produce
+    one result per input, including singleton and empty iterables.
+    """
+    @wraps(fn)
+    def wrapped(x, *args, **kwargs):
+        if isinstance(x, Iterable) and not isinstance(x, (str, bytes)):
+            return [
+                None if value is None 
+                else fn(value, *args, **kwargs)
+                for value in x
+            ]
+
+        if x is None:
+            return None
+
+        return fn(x, *args, **kwargs)
+
+    return wrapped
+
+
 @dataclass(frozen=True)
 class Converter:
     requires: str | tuple[str, ...]
@@ -88,7 +111,7 @@ class Converter:
         if not self.raise_errors:
             fn = return_none_on_error(fn)
         if self.vectorize:
-            fn = vectorize(fn)
+            fn = _vectorize(fn)
         object.__setattr__(self, "_fn", fn)
         key = (self.requires, self.provides)
         if not key in CONVERTER_REGISTRY:
@@ -402,7 +425,7 @@ def _inchikey2pubchem(
             ",".join(str(key) for _, key in chunk),
             cache_dir=cache_dir,
         )
-        for (i, _), val in zip(chunk, found):
+        for (i, _), val in zip(chunk, found, strict=True):
             results[i] = val
     return results
 
@@ -428,7 +451,7 @@ def _pubchem2smiles(
             ",".join(_clean_cid(key) for _, key in chunk),
             cache_dir=cache_dir,
         )
-        for (i, _), val in zip(chunk, found):
+        for (i, _), val in zip(chunk, found, strict=True):
             results[i] = val
     return results
 
@@ -484,7 +507,7 @@ def _chembl2smiles(
             ",".join(str(key) for _, key in chunk),
             cache_dir=cache_dir,
         )
-        for (i, _), val in zip(chunk, found):
+        for (i, _), val in zip(chunk, found, strict=True):
             results[i] = val
     return results
 
@@ -493,20 +516,20 @@ def _chembl2smiles(
 def _inchikey2pubchem_id(
     d: Iterable[Mapping[str, str]]
 ) -> list[str | None]:
-    return flatten([
-        val['pubchem_id'] 
+    return [
+        None if val is None else val["pubchem_id"]
         for val in d
-    ])
+    ]
 
 
 @Converter(requires=("pubchem_id", "pubchem_name"), provides="pubchem_name", skip_cache=True, cost=10)
 def _inchikey2pubchem_name(
     d: Iterable[Mapping[str, str]]
 ) -> list[str | None]:
-    return flatten([
-        val['pubchem_name'] 
+    return [
+        None if val is None else val["pubchem_name"]
         for val in d
-    ])
+    ]
 
 
 @Converter(requires="inchikey", provides="chembl_id", vectorize=True, cost=80)
@@ -627,6 +650,35 @@ def _find_path(source: str, target: str) -> list[tuple[str, str]]:
     return path[::-1]
 
 
+def _format_conversion_path(
+    source: str,
+    target: str,
+) -> str:
+    """Describe the selected conversion path and its total cost."""
+
+    path = _find_path(source, target)
+
+    def format_node(node):
+        if isinstance(node, tuple):
+            return "(" + ", ".join(node) + ")"
+        return str(node)
+
+    nodes = [
+        source.casefold(),
+        *(edge[1] for edge in path),
+    ]
+
+    cost = sum(
+        CONVERTER_COSTS[edge]
+        for edge in path
+    )
+
+    return (
+        " -> ".join(format_node(node) for node in nodes)
+        + f" (cost={cost})"
+    )
+
+
 def _accepted_kwargs(fn: Callable, kwargs: Mapping) -> dict:
     """Keep only the keyword arguments that ``fn`` can take.
 
@@ -645,12 +697,46 @@ def _x2x0(
     x: Iterable,
     input_representation: str = "smiles",
     output_representation: str = "smiles",
+    return_batch: bool = False,
     **kwargs
 ):
+    """Execute a conversion path while preserving input cardinality."""
+
+    x = cast(x, to=list)
+    n = len(x)
     for edge in _find_path(input_representation, output_representation):
+        if n == 0:
+            break
         fn = CONVERTER_REGISTRY[edge]
-        x = fn(x, **_accepted_kwargs(fn, kwargs))
-    return x
+        converted = fn(x, **_accepted_kwargs(fn, kwargs))
+        if converted is None:
+            print_err(
+                f"[WARN] Conversion {edge[0]} -> {edge[1]} "
+                f"returned None for a batch of {n} inputs."
+            )
+            x = [None] * n
+        else:
+            if (
+                not isinstance(converted, Iterable)
+                or isinstance(converted, (str, bytes, Mapping))
+            ):
+                raise ValueError(
+                    f"Conversion {edge[0]} -> {edge[1]} "
+                    f"returned a non-batch result of type "
+                    f"{type(converted)}."
+                )
+
+            x = list(converted)
+
+            if len(x) != n:
+                raise ValueError(
+                    f"Conversion {edge[0]} -> {edge[1]} "
+                    f"returned {len(x)} results for {n} inputs."
+                )
+    if return_batch or n != 1:
+        return x
+
+    return x[0]
 
 
 def _x2mol(
@@ -688,6 +774,7 @@ def convert_string_representation(
     keep_H: bool = False,
     protonate: bool = False,
     protonation_pH: float = DEFAULT_PH,
+    return_batch: bool = False,
     **kwargs
 ) -> OptionalStrOrIterable | dict[str, OptionalStrOrIterable]:
     
@@ -711,6 +798,10 @@ def convert_string_representation(
     return_all_fragments : bool, optional
         Also return the removed fragments as dot-separated SMILES under the key
         ``"smiles_salt"``. Forces dictionary output. Default: ``False``.
+    return_batch : bool, optional
+        Always return one result per input as a list, including
+        singleton batches. For dictionary output, each value is
+        a list aligned with the input. Default: False.
     **kwargs
         Passed to the applicable input and output converters.
         For name inputs, ``mode`` controls name resolution:
@@ -744,7 +835,14 @@ def convert_string_representation(
     """
     if input_representation.casefold() == "name":
         _validate_name_mode(kwargs.get("mode", "exact"))
-    mols = cast(_x2mol(cast(strings, to=list), input_representation, **kwargs), to=list)
+
+    mols = _x2mol(
+        strings,
+        input_representation,
+        return_batch=True,
+        **kwargs,
+    )
+
     groups = [
         clean_mol(
             mol,
@@ -755,24 +853,49 @@ def convert_string_representation(
         )
         for mol in mols
     ]
-    mols = [None if g is None else g.parent for g in groups]
 
-    if return_all_fragments and isinstance(output_representation, str):
+    mols = [
+        None if g is None else g.parent
+        for g in groups
+    ]
+
+    if return_all_fragments and isinstance(
+        output_representation, str
+    ):
         output_representation = [output_representation]
 
-    if not isinstance(output_representation, str) and isinstance(output_representation, Iterable):
+    def convert_output(rep_name):
+        return _mol2x(
+            mols,
+            rep_name,
+            return_batch=return_batch,
+            **kwargs,
+        )
+
+    if isinstance(output_representation, str):
+        outstrings = convert_output(output_representation)
+    elif isinstance(output_representation, Iterable):
         outstrings = {
-            rep_name: _mol2x(mols, rep_name, **kwargs) 
+            rep_name: convert_output(rep_name)
             for rep_name in output_representation
         }
+
         if return_all_fragments:
-            salts = [None if g is None else g.other_smiles for g in groups]
-            # match vectorize: a single input gives scalar outputs
-            outstrings["smiles_salt"] = salts[0] if len(salts) == 1 else salts
-    elif isinstance(output_representation, str):
-        outstrings = _mol2x(mols, output_representation, **kwargs) 
+            salts = [
+                None if g is None else g.other_smiles
+                for g in groups
+            ]
+
+            outstrings["smiles_salt"] = (
+                salts[0]
+                if len(salts) == 1 and not return_batch
+                else salts
+            )
     else:
-        raise TypeError(f"Specified output representation must be a string or iterable")
+        raise TypeError(
+            "Specified output representation must be "
+            f"a string or iterable, but was {type(output_representation)}: {output_representation}"
+        )
 
     return outstrings
 
