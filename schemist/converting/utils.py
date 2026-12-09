@@ -16,6 +16,45 @@ _REPRESENTATIVE_COMPOUNDS = {
     "spiramycin": "Spiramycin I",
 }
 
+_NON_PARENT_NAMES = frozenset({
+    # Metals
+    "sodium", "potassium", "lithium",
+    "calcium", "magnesium", "barium",
+    "strontium", "caesium", "cesium",
+    "rubidium", "beryllium",
+    "iron", "ferrous", "ferric",
+    "copper", "cuprous", "cupric",
+    "zinc", "manganese", "cobalt",
+    "nickel", "chromium", "cadmium",
+    "mercury", "silver", "gold",
+    "aluminium", "aluminum",
+    "tin", "lead", "platinum", "palladium",
+
+    # Common elemental symbols
+    "na", "k", "li", "ca", "mg",
+    "ba", "sr", "cs", "rb", "be",
+    "fe", "cu", "zn", "mn", "co",
+    "ni", "cr", "cd", "hg", "ag",
+    "au", "al", "sn", "pb", "pt", "pd",
+
+    # Simple inorganic species
+    "hydrogen", "ammonium",
+
+    # Simple organic substituents
+    "methyl", "ethyl",
+    "propyl", "isopropyl",
+    "butyl", "isobutyl", "sec-butyl", "tert-butyl",
+    "pentyl", "hexyl", "heptyl", "octyl",
+    "vinyl", "allyl",
+    "phenyl", "benzyl",
+    "acetyl", "benzoyl",
+    "dimethyl", "diethyl",
+})
+
+
+_OXIDATION_STATE_RE = r"\s*\([IVX]+\)\s*$"
+
+
 # Common salt/hydrate words to strip for matching
 SALT_WORDS: tuple[str, ...] = (
     "sodium salt",
@@ -45,6 +84,7 @@ SALT_WORDS: tuple[str, ...] = (
     "trihydrate",
     "tetrahydrate",
     "pentahydrate",
+    "hexahydrate",
     "hemihydrate",
     "sesquihydrate",
     "na salt",
@@ -186,6 +226,23 @@ _RACEMATE_DESCRIPTOR = (
     r")"
 )
 
+
+@cache
+def _ox_state_re(p=_OXIDATION_STATE_RE):
+    return re.compile(
+        p,
+        flags=re.IGNORECASE,
+    )
+
+def _valid_parent_name(name: str) -> bool:
+    """Reject bare elements and substituent names as fallback parents."""
+
+    name = _ox_state_re().sub("", name)
+    name = name.strip().casefold()
+
+    return bool(name) and name not in _NON_PARENT_NAMES
+
+
 @cache
 def _racemate_re(p=_RACEMATE_DESCRIPTOR):
     return re.compile(
@@ -303,7 +360,7 @@ def _strip_counterions(name: str) -> str:
             name,
         ).strip()
 
-        if stripped == name or not stripped:
+        if stripped == name or not _valid_parent_name(stripped):
             return name
 
         name = stripped
