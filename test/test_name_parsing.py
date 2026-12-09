@@ -1,81 +1,122 @@
 import pytest
 
-from schemist.converting.utils import _strip_stereo
-from schemist.converting.converting import _name_candidates
+from schemist.converting.utils import _normalize_name, _strip_counterions
 
 
 @pytest.mark.parametrize(
     "name, expected",
     [
         ("METHOTREXATE(+/-)", "METHOTREXATE"),
-        ("ALBUTEROL (+/-)", "ALBUTEROL"),
-        ("ALBUTEROL (+/−)", "ALBUTEROL"),
-        ("ALBUTEROL (+-)", "ALBUTEROL"),
         ("ALBUTEROL (±)", "ALBUTEROL"),
-        ("(RS)-ALBUTEROL", "ALBUTEROL"),
-        ("(R,S)-ALBUTEROL", "ALBUTEROL"),
-        ("rac-ALBUTEROL", "ALBUTEROL"),
-        ("(racemic)-ALBUTEROL", "ALBUTEROL"),
-        ("(R)-ALBUTEROL", "ALBUTEROL"),
-        ("D-GLUCOSE", "GLUCOSE"),
-        ("ALBUTEROL", "ALBUTEROL"),
+        ("(±)-PROPRANOLOL", "PROPRANOLOL"),
+        ("rac-PROPRANOLOL", "PROPRANOLOL"),
+        ("(+)-PROPRANOLOL", "(+)-PROPRANOLOL"),
+        ("(-)-PROPRANOLOL", "(-)-PROPRANOLOL"),
+        ("(S)-PROPRANOLOL", "(S)-PROPRANOLOL"),
+        ("L-ALANINE", "L-ALANINE"),
+        (
+            "ALBUTEROL (+/-) (10 mM in DMSO)",
+            "ALBUTEROL",
+        ),
+        (
+            "ALBUTEROL (10 mM in DMSO) (+/-)",
+            "ALBUTEROL",
+        ),
+        (
+            "SUCRALFATE SODIUM (10% w/v in DMSO)",
+            "SUCRALFATE SODIUM",
+        ),
+        (
+            "L-ALANINE (10 mM in DMSO)",
+            "L-ALANINE",
+        ),
+        ("IRON (III) CHLORIDE", "IRON (III) CHLORIDE"),
     ],
 )
-def test_strip_stereo(name, expected):
-    assert _strip_stereo(name) == expected
+def test_normalize_name(name, expected):
+    assert _normalize_name(name) == expected
+
+    # Normalisation should be idempotent.
+    assert _normalize_name(expected) == expected
 
 
-def test_exact_name_candidates():
-    name = "PROPRANOLOL HYDROCHLORIDE (+/-)"
+@pytest.mark.parametrize(
+    "name, expected",
+    [
+        (
+            "(-)-Eseroline fumarate salt",
+            "(-)-Eseroline",
+        ),
+        (
+            "Metoprolol-(+,-) (+)-tartrate salt",
+            "Metoprolol",
+        ),
+        (
+            "Hydroxytacrine maleate (R,S)",
+            "Hydroxytacrine (R,S)",
+        ),
+        (
+            "Clomiphene citrate (Z,E)",
+            "Clomiphene (Z,E)",
+        ),
+        (
+            "Mebhydroline 1,5-naphtalenedisulfonate",
+            "Mebhydrolin",
+        ),
+        (
+            "CHLOROPHYLLIDE Cu COMPLEX Na SALT",
+            "CHLOROPHYLLIDE Cu COMPLEX",
+        ),
+        (
+            "Propranolol hydrochloride monohydrate",
+            "Propranolol",
+        ),
+        (
+            "(S)-Propranolol hydrochloride",
+            "(S)-Propranolol",
+        ),
+        (
+            "Morpholinoethylamino-3-benzocyclohepta-"
+            "(5,6-c)-pyridazine dihydrochloride",
+            "Morpholinoethylamino-3-benzocyclohepta-"
+            "(5,6-c)-pyridazine",
+        ),
+        (
+            "Iron (III) oxide",
+            "Iron (III) oxide",
+        ),
+        (
+            "Tyloxapol",
+            "Tyloxapol",
+        ),
+    ],
+)
+def test_parent_name_normalization(name, expected):
+    assert _strip_counterions(
+        _normalize_name(name)
+    ) == expected
 
-    assert _name_candidates(name, mode="exact") == [
-        name,
-    ]
 
-
-def test_parent_name_candidates():
-    name = "PROPRANOLOL HYDROCHLORIDE"
-
-    assert _name_candidates(name, mode="parent") == [
-        name,
-        "PROPRANOLOL",
-    ]
-
-
-def test_parent_preserves_stereo():
-    name = "PROPRANOLOL HYDROCHLORIDE (+/-)"
-
-    assert _name_candidates(name, mode="parent") == [
-        name,
-    ]
-
-
-def test_relaxed_name_candidates():
-    name = "PROPRANOLOL HYDROCHLORIDE (+/-)"
-
-    assert _name_candidates(name, mode="relaxed") == [
-        name,
-        "PROPRANOLOL HYDROCHLORIDE",
-        "PROPRANOLOL",
-    ]
-
-
-def test_relaxed_name_candidates_reverse_order():
-    name = "PROPRANOLOL (+/-) HYDROCHLORIDE"
-
-    assert _name_candidates(name, mode="relaxed") == [
-        name,
-        "PROPRANOLOL (+/-)",
-        "PROPRANOLOL",
-    ]
-
-
-def test_no_duplicate_candidates():
-    assert _name_candidates(
-        "ALBUTEROL", mode="relaxed"
-    ) == ["ALBUTEROL"]
-
-
-def test_invalid_name_mode():
-    with pytest.raises(ValueError):
-        _name_candidates("ALBUTEROL", mode="invalid")
+@pytest.mark.parametrize(
+    "name, expected",
+    [
+        (
+            "CHLOROPHYLLIDE Cu COMPLEX Na SALT",
+            "CHLOROPHYLLIDE Cu COMPLEX",
+        ),
+        (
+            "CHLOROPHYLLIDE Cu COMPLEX",
+            "CHLOROPHYLLIDE Cu COMPLEX",
+        ),
+        (
+            "COPPER GLUCONATE",
+            "COPPER GLUCONATE",
+        ),
+        (
+            "IRON SULFATE",
+            "IRON SULFATE",
+        ),
+    ],
+)
+def test_preserve_metal_compounds(name, expected):
+    assert _strip_counterions(name) == expected

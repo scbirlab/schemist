@@ -16,6 +16,7 @@ def _chembl_re():
 @api_get(
     url="https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/inchikey/{query}/property/Title,InchiKey/json",
     allow_error=True,
+    skip_cache=True,
 )
 def _inchikey2pubchem_name_id(
     query, 
@@ -67,6 +68,7 @@ def _clean_cid(q) -> str | None:
 @api_get(
     url="https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/cid/{query}/property/IsomericSMILES/json",
     allow_error=True,
+    skip_cache=True,
 )
 def _pubchem_id2smiles(
     query, 
@@ -92,6 +94,7 @@ def _pubchem_id2smiles(
 @api_get(
     url="https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/cid/{query}/synonyms/json",
     allow_error=True,
+    skip_cache=True,
 )
 def _lookup_chembl_from_pubchem(
     query, 
@@ -126,18 +129,29 @@ def _lookup_chembl_from_pubchem(
 
 
 @api_get(
-    url="https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/name/{query}/property/IsomericSMILES,Title/json",
+    url="https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/name/property/IsomericSMILES,Title/json",
+    query_key="name",
+    method="POST",
+    post_form=True,
     allow_error=True,
 )
 def _pubchem_name2smiles(
-    query, 
-    r: Response
+    query,
+    r: Response,
 ) -> str | None:
+
+    if r.status_code == 404:
+        return None
+
     j = r.json()
-    if not "Fault" in j:    
-        compounds = j["PropertyTable"]["Properties"]
-        if len(compounds) > 0:
-            return compounds[0].get('SMILES')
+
+    if "Fault" in j:
+        return None
+
+    compounds = j["PropertyTable"]["Properties"]
+    if compounds:
+        return compounds[0].get("SMILES")
+
     return None
 
 
@@ -179,6 +193,7 @@ def _inchikey2chembl_id(
     query_key="molecule_chembl_id__in",
     default_params={"limit": 0, "format": "json"},
     allow_error=True,
+    skip_cache=True,
 )
 def _chembl2smiles(
     query, 
@@ -255,14 +270,17 @@ def _name2cactus_smiles(
 @api_get(
     url="https://www.ebi.ac.uk/opsin/ws/{query}.smi",
     allow_error=True,
+    absent_codes=frozenset({400, 404}),
 )
 def _name2opsin_smiles(
     query,
     r: Response
 ):
-    if r.status_code in {500, 404}:
+    if r.status_code in {400, 404}:
         return None
-    t = r.text
-    if t.startswith("OPSIN has failed to process the following request"):
+    t = r.text.strip()
+    if not t or t.startswith(
+        "OPSIN has failed to process"
+    ):
         return None
-    return r.text.splitlines()[0]
+    return t.splitlines()[0]
