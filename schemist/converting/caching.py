@@ -1,10 +1,12 @@
 """Utilities for consistent caching."""
 
-from collections.abc import Callable
-from contextlib import contextmanager
-from inspect import getsource
-import os
+from collections.abc import Callable, Iterable
+from contextlib import contextmanager, closing
 from functools import wraps
+from inspect import getsource
+import json
+import os
+import sqlite3
 
 from carabiner import print_err
 from filelock import FileLock
@@ -153,3 +155,121 @@ def single_flight(
             )
 
         return result
+
+
+def cached_batch_lookup(
+    values: Iterable,
+    fetch: Callable,
+    namespace: str,
+    chunksize: int = 16,
+    cache_dir: str | None = None,
+    default_factory: Callable = lambda: None,
+    continue_on_error: bool = False,
+):
+    """Resolve unique identifiers in batches, caching individual results.
+
+    Preserve input order, duplicates and missing values. Only successful
+    resolutions are persisted.
+    """
+    from requests.exceptions import RequestException
+
+    if chunksize < 1:
+        raise ValueError("chunksize must be positive")
+
+    values = list(values)
+    unique = list(dict.fromkeys(
+        v for v in values if v is not None
+    ))
+
+    if not unique:
+        return [default_factory() for _ in values]
+
+    cache_dir = cache_dir or _default_cache_dir()
+    os.makedirs(cache_dir, exist_ok=True)
+
+    database = os.path.join(
+        cache_dir, 
+        "batch_lookups-v1.sqlite3",
+    )
+
+    resolved = {}
+    with closing(sqlite3.connect(database, timeout=60)) as db:
+
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS lookups (
+                namespace TEXT NOT NULL,
+                identifier TEXT NOT NULL,
+                result TEXT NOT NULL,
+                PRIMARY KEY (namespace, identifier)
+            ) WITHOUT ROWID
+        """)
+
+        missing = []
+
+        # Resolve individual cache hits.
+        for key in unique:
+            row = db.execute(
+                """
+                SELECT result
+                FROM lookups
+                WHERE namespace = ?
+                  AND identifier = ?
+                """,
+                (namespace, key),
+            ).fetchone()
+
+            if row is None:
+                missing.append(key)
+            else:
+                resolved[key] = json.loads(row[0])
+
+        # Fetch only unique, uncached identifiers.
+        for start in range(0, len(missing), chunksize):
+            chunk = missing[start:start + chunksize]
+
+            try:
+                found = list(fetch(
+                    ",".join(chunk),
+                    cache_dir=cache_dir,
+                ))
+            except RequestException as e:
+                if not continue_on_error:
+                    raise e
+
+                print_err(
+                    f"[WARN] {namespace} lookup failed "
+                    f"for {chunk}: {e}"
+                )
+                continue
+
+            # Validate cardinality before writing anything.
+            pairs = list(zip(chunk, found, strict=True))
+            resolved.update(pairs)
+
+            # Avoid persisting unresolved lookups.
+            records = [
+                (namespace, key, json.dumps(value))
+                for key, value in pairs
+                if value is not None
+                and (
+                    not isinstance(value, dict)
+                    or any(v is not None for v in value.values())
+                )
+            ]
+
+            if records:
+                with db:
+                    db.executemany(
+                        """
+                        INSERT OR REPLACE INTO lookups
+                        (namespace, identifier, result)
+                        VALUES (?, ?, ?)
+                        """,
+                        records,
+                    )
+
+    # Restore original input order and cardinality.
+    return [
+        resolved[key] if key in resolved else default_factory()
+        for key in values
+    ]

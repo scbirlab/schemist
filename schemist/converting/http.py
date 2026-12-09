@@ -92,7 +92,7 @@ def api_get(
                 504,
             }
             error = None
-            if not quiet:
+            if not quiet and _try > 0:
                 print_err(f"[INFO] ({_try + 1} / {max_tries}) Tried '{r.url}'... {r.status_code}", end="")
             if not retry:
                 if not (allow_error and r.status_code in absent_codes):
@@ -121,7 +121,7 @@ def api_get(
                     wait * 2.,
                 )
             if not quiet:
-                print_err(f"[INFO] ({next_try} / {max_tries}) Tried '{r.url}' unsuccessfully, waiting {wait:.1f} s", end=" ")
+                print_err(f"[INFO] ({next_try} / {max_tries}) Tried '{r.url}' unsuccessfully, waiting {next_wait:.1f} s")
             time.sleep(next_wait)
             return api_call(
                 query=query, 

@@ -16,6 +16,7 @@ def _chembl_re():
 @api_get(
     url="https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/inchikey/{query}/property/Title,InchiKey/json",
     allow_error=True,
+    skip_cache=True,
 )
 def _inchikey2pubchem_name_id(
     query, 
@@ -67,6 +68,7 @@ def _clean_cid(q) -> str | None:
 @api_get(
     url="https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/cid/{query}/property/IsomericSMILES/json",
     allow_error=True,
+    skip_cache=True,
 )
 def _pubchem_id2smiles(
     query, 
@@ -92,6 +94,7 @@ def _pubchem_id2smiles(
 @api_get(
     url="https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/cid/{query}/synonyms/json",
     allow_error=True,
+    skip_cache=True,
 )
 def _lookup_chembl_from_pubchem(
     query, 
@@ -179,6 +182,7 @@ def _inchikey2chembl_id(
     query_key="molecule_chembl_id__in",
     default_params={"limit": 0, "format": "json"},
     allow_error=True,
+    skip_cache=True,
 )
 def _chembl2smiles(
     query, 
