@@ -38,6 +38,7 @@ from .utils import (
     _normalize_name,
     _strip_counterions,
     _strip_stereo,
+    _REPRESENTATIVE_COMPOUNDS,
 )
 
 CONVERTER_REGISTRY: dict[tuple[str, ...], Callable] = {}
