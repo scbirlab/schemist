@@ -1,6 +1,21 @@
 from functools import lru_cache, cache
 import re
 
+_NAME_ALIASES = {
+    "butylscopolammonium (n-) bromide":
+        "N-Butylscopolammonium bromide",
+
+    "mebhydroline 1,5-naphtalenedisulfonate":
+        "Mebhydrolin napadisylate",
+}
+
+_REPRESENTATIVE_COMPOUNDS = {
+    "ivermectin": "Ivermectin B1a",
+    "polymyxin b": "Polymyxin B1",
+    "polymyxin b sulfate": "Polymyxin B1",
+    "spiramycin": "Spiramycin I",
+}
+
 # Common salt/hydrate words to strip for matching
 SALT_WORDS: tuple[str, ...] = (
     "sodium salt",
@@ -32,6 +47,106 @@ SALT_WORDS: tuple[str, ...] = (
     "pentahydrate",
     "hemihydrate",
     "sesquihydrate",
+    "na salt",
+    "k salt",
+    "ca salt",
+    "mg salt",
+    "li salt",
+    "nh4 salt",
+
+    # Inorganic counterions
+    "chloride",
+    "bromide",
+    "iodide",
+    "hydroiodide",
+    "nitrate",
+    "phosphate",
+    "diphosphate",
+    "carbonate",
+    "bicarbonate",
+    "bisulfate",
+    "bisulphate",
+    "hemisulfate",
+    "hemisulphate",
+
+    # Organic acid counterions
+    "citrate",
+    "acetate",
+    "diacetate",
+    "lactate",
+    "malate",
+    "mandelate",
+    "benzoate",
+    "gluconate",
+    "digluconate",
+    "lactobionate",
+    "glucuronate",
+    "aspartate",
+    "glutamate",
+    "orotate",
+    "trifluoroacetate",
+    "pamoate",
+    "embonate",
+    "hemifumarate",
+    "hemitartrate",
+
+    # Sulfonate counterions
+    "besylate",
+    "besilate",
+    "esylate",
+    "esilate",
+    "edisylate",
+    "edisilate",
+    "camsylate",
+    "camsilate",
+    "mesilate",
+    "tosilate",
+    "napsylate",
+    "napadisylate",
+    "napadisilate",
+    "isethionate",
+    "methanesulfonate",
+    "methanesulphonate",
+    "benzenesulfonate",
+    "benzenesulphonate",
+    "1,5-naphthalenedisulfonate",
+    "1,5-naphthalenedisulphonate",
+    "1,5-naphtalenedisulfonate",
+    "1,5-naphtalenedisulphonate",
+
+    # Additional cationic counterions
+    "ammonium salt",
+    "meglumine",
+    "tromethamine",
+    "trometamol",
+    "choline salt",
+    "lysine salt",
+    "arginine salt",
+    "benzathine",
+    "na salt",
+    "k salt",
+    "ca salt",
+    "mg salt",
+    "li salt",
+    "nh4 salt",
+
+    # Solvation states
+    "anhydrous",
+    "solvate",
+    "ethanolate",
+    "methanolate",
+    "sesquihydrate",
+
+    "sodium",
+    "disodium",
+    "trisodium",
+    "potassium",
+    "dipotassium",
+    "calcium",
+    "magnesium",
+    "lithium",
+    "ammonium",
+    "zinc",
 )
 
 # Parenthesised stereochemical descriptors, optionally with locants.
@@ -62,13 +177,19 @@ _FORMULATION_RE = r"""
 """
 
 _RACEMATE_DESCRIPTOR = (
-    r"(?:\+\s*/?\s*[-−]|±|rac(?:emic)?)"
+    r"(?:"
+    r"\+\s*[/,]?\s*[-−]"
+    r"|[-−]\s*[/,]?\s*\+"
+    r"|±"
+    r"|∓"
+    r"|rac(?:emic)?"
+    r")"
 )
 
 @cache
 def _racemate_re(p=_RACEMATE_DESCRIPTOR):
     return re.compile(
-        rf"\(\s*{_RACEMATE_DESCRIPTOR}\s*\)\s*-?"
+        rf"-?\(\s*{_RACEMATE_DESCRIPTOR}\s*\)\s*-?"
         rf"|^{_RACEMATE_DESCRIPTOR}-\s*",
         flags=re.IGNORECASE,
     )
@@ -134,9 +255,37 @@ def _strip_stereo(name: str) -> str:
 def _desalter_re(d=SALT_WORDS):
     words = sorted(set(d), key=len, reverse=True)
     alternatives = "|".join(map(re.escape, words))
+
     return re.compile(
-        rf"\s+(?:{alternatives})\s*$",
-        flags=re.IGNORECASE,
+        rf"""
+        \s+
+
+        # Optional stereochemistry of the counterion
+        (?:
+            \(\s*(?:[+\-−]|R|S|D|L)\s*\)
+            \s*-?\s*
+            |
+            [DL]-\s*
+        )?
+
+        # Recognised counterion
+        (?:{alternatives})
+
+        # Optional redundant salt annotation
+        (?:\s+salt)?
+
+        # Optional terminal stereochemical annotation
+        (?P<stereo>
+            \s+\(
+                \s*[RSEZDL]
+                (?:\s*,\s*[RSEZDL])*
+                \s*
+            \)
+        )?
+
+        \s*$
+        """,
+        flags=re.IGNORECASE | re.VERBOSE,
     )
 
 
@@ -149,12 +298,16 @@ def _strip_counterions(name: str) -> str:
     salt_re = _desalter_re()
 
     while True:
-        stripped = salt_re.sub("", name).strip()
+        stripped = salt_re.sub(
+            lambda m: m.group("stereo") or "",
+            name,
+        ).strip()
 
         if stripped == name or not stripped:
             return name
 
         name = stripped
+    return None
 
 
 @lru_cache(maxsize=1_000)
@@ -168,6 +321,7 @@ def _normalize_name(name: str) -> str:
     if not name:
         return ""
 
+    name = _NAME_ALIASES.get(name.casefold(), name)
     name = re.sub(r"\s+", " ", name).strip()
 
     while True:

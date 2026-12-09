@@ -385,12 +385,14 @@ def _name_candidates(
     provides="smiles",
     raise_errors=False,
     vectorize=True,
-    skip_cache=True,
+    skip_cache=False,
+    cache_size=100_000,
     cost=20,
 )
 def _name2smiles(
     name: str,
     mode: str = "exact",
+    representative: bool = False,
     cache_dir: str | None = None,
     **kwargs,
 ) -> str | None:
@@ -398,14 +400,43 @@ def _name2smiles(
     if not isinstance(name, str):
         return None
 
-    for candidate in _name_candidates(name, mode=mode):
+    candidates = _name_candidates(name, mode=mode)
+    for i, candidate in enumerate(candidates):
+        if i > 0:
+            print_err(
+                f"[INFO] Name lookup fallback ({mode}): "
+                f"{candidate}"
+            )
+
         smiles = _lookup_name_smiles(
             candidate,
             cache_dir=cache_dir,
         )
+
         if smiles:
             return smiles
 
+    if representative:
+        for candidate in candidates:
+            replacement = _REPRESENTATIVE_COMPOUNDS.get(
+                candidate.casefold()
+            )
+
+            if replacement is None:
+                continue
+
+            smiles = _lookup_name_smiles(
+                replacement,
+                cache_dir=cache_dir,
+            )
+
+            if smiles:
+                print_err(
+                    f"[INFO] Representative structure: "
+                    f"{name!r} -> {replacement!r}"
+                )
+                return smiles
+    print_err(f"[INFO] Unresolved chemical name: {name}")
     return None
 
 

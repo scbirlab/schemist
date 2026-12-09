@@ -145,7 +145,8 @@ def api_get(
     api_call.__name__ = f"{f.__name__}_api_call"
     api_call.__qualname__ = f"{f.__qualname__}_api_call"
 
-
+    
+    @cache
     def cached_call(runtime_cache_dir):
         if cache_subdir is not None:
             runtime_cache_dir = os.path.join(
