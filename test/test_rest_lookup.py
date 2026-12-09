@@ -200,7 +200,7 @@ def test_name_query_encoding(monkeypatch):
     ) == "CCO"
 
     assert calls == [
-        ("pubchem", "test%20compound"),
+        ("pubchem", "test compound"),
         ("chembl", "test compound"),
         ("opsin", "test%20compound"),
     ]

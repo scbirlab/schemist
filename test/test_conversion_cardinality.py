@@ -88,7 +88,7 @@ def test_singleton_removed_fragments():
     }
 
 
-def test_failed_intermediate_batch(monkeypatch):
+def test_failed_intermediate_batch(monkeypatch, tmp_path):
 
     monkeypatch.setattr(
         conv,
@@ -128,6 +128,7 @@ def test_failed_intermediate_batch(monkeypatch):
         input_representation="pubchem_id",
         output_representation="chembl_id",
         prefix="molecule_",
+        cache_dir=str(tmp_path),
     )
 
     assert len(result) == 1000
@@ -136,7 +137,7 @@ def test_failed_intermediate_batch(monkeypatch):
     assert errors["molecule_chembl_id"] == 1000
 
 
-def test_chained_conversion_alignment(monkeypatch):
+def test_chained_conversion_alignment(monkeypatch, tmp_path):
     from rdkit import Chem
 
     smiles_by_cid = {
@@ -206,6 +207,7 @@ def test_chained_conversion_alignment(monkeypatch):
         input_representation="pubchem_id",
         output_representation="chembl_id",
         prefix="molecule_",
+        cache_dir=str(tmp_path),
     )
 
     assert result.index.equals(df.index)

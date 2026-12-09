@@ -13,11 +13,6 @@ from carabiner import cast, print_err
 from carabiner.cast import flatten
 from carabiner.decorators import return_none_on_error
 
-try:
-    from itertools import batched
-except ImportError:
-    from carabiner.itertools import batched
-
 if TYPE_CHECKING:
     from rdkit.Chem import Mol
 else:
@@ -25,6 +20,7 @@ else:
 
 from ..cleaning import clean_mol, sanitize_smiles_to_mol, DEFAULT_PH
 from ..typing import StrOrIterable, OptionalStrOrIterable, OptionalMol, OptionalMolOrIterable, MolOrIterable
+from .caching import cached_batch_lookup
 from .rest_lookup import (
     _clean_cid,
     _inchikey2pubchem_name_id,
@@ -38,7 +34,12 @@ from .rest_lookup import (
     _name2opsin_smiles as _opsin_name2smiles_lookup,
     _chembl2smiles as _lookup_chembl_smiles
 )
-from .utils import _strip_counterions, _strip_stereo
+from .utils import (
+    _normalize_name,
+    _strip_counterions,
+    _strip_stereo,
+    _REPRESENTATIVE_COMPOUNDS,
+)
 
 CONVERTER_REGISTRY: dict[tuple[str, ...], Callable] = {}
 CONVERTER_COSTS: dict[tuple[str, ...], int] = {}
@@ -326,7 +327,7 @@ def _lookup_name_smiles(
     quoted = quote(name, safe="")
     fns = (
         # _cactus_name2smiles_lookup,  # sometimes inaccurate
-        (_pubchem_name2smiles_lookup, quoted),
+        (_pubchem_name2smiles_lookup, name),
         (_chembl_name2smiles_lookup, name),  # slower, and often 500s without cache
         (_opsin_name2smiles_lookup, quoted),
     )
@@ -351,11 +352,12 @@ def _name_candidates(
     name: str,
     mode: str = "exact",
 ) -> list[str]:
-    """Generate candidate names in decreasing order of specificity."""
+    """Generate candidates in decreasing structural specificity."""
 
     _validate_name_mode(mode)
 
-    name = name.strip()
+    name = _normalize_name(name)
+
     if not name:
         return []
 
@@ -374,7 +376,8 @@ def _name_candidates(
         ))
 
     return list(dict.fromkeys(
-        candidate for candidate in candidates if candidate
+        candidate for candidate in candidates
+        if candidate
     ))
 
 
@@ -383,12 +386,14 @@ def _name_candidates(
     provides="smiles",
     raise_errors=False,
     vectorize=True,
-    skip_cache=True,
+    skip_cache=False,
+    cache_size=100_000,
     cost=20,
 )
 def _name2smiles(
     name: str,
     mode: str = "exact",
+    representative: bool = False,
     cache_dir: str | None = None,
     **kwargs,
 ) -> str | None:
@@ -396,120 +401,147 @@ def _name2smiles(
     if not isinstance(name, str):
         return None
 
-    for candidate in _name_candidates(name, mode=mode):
+    candidates = _name_candidates(name, mode=mode)
+    for i, candidate in enumerate(candidates):
+        if i > 0:
+            print_err(
+                f"[INFO] Name lookup fallback ({mode}): "
+                f"{candidate}"
+            )
+
         smiles = _lookup_name_smiles(
             candidate,
             cache_dir=cache_dir,
         )
+
         if smiles:
             return smiles
 
+    if representative:
+        for candidate in candidates:
+            replacement = _REPRESENTATIVE_COMPOUNDS.get(
+                candidate.casefold()
+            )
+
+            if replacement is None:
+                continue
+
+            smiles = _lookup_name_smiles(
+                replacement,
+                cache_dir=cache_dir,
+            )
+
+            if smiles:
+                print_err(
+                    f"[INFO] Representative structure: "
+                    f"{name!r} -> {replacement!r}"
+                )
+                return smiles
+    print_err(f"[INFO] Unresolved chemical name: {name}")
     return None
 
 
-@Converter(requires="inchikey", provides=("pubchem_id", "pubchem_name"), skip_cache=True, cost=10)
+@Converter(
+    requires="inchikey",
+    provides=("pubchem_id", "pubchem_name"),
+    skip_cache=True,
+    cost=10,
+)
 def _inchikey2pubchem(
     inchikey: StrOrIterable,
     chunksize: int = 16,
     cache_dir: str | None = None,
 ) -> list[dict[str, None | int | str]]:
-    inchikeys = cast(inchikey, to=list)
-    results = [
-        {"pubchem_id": None, "pubchem_name": None} 
-        for _ in inchikeys
-    ]
-    # only look up real keys, but keep results aligned with the input
-    valid = [(i, key) for i, key in enumerate(inchikeys) if key is not None]
-    for chunk in batched(valid, chunksize):
-        found = _inchikey2pubchem_name_id(
-            ",".join(str(key) for _, key in chunk),
-            cache_dir=cache_dir,
-        )
-        for (i, _), val in zip(chunk, found, strict=True):
-            results[i] = val
-    return results
+
+    return cached_batch_lookup(
+        values=[
+            str(key) if key is not None else None
+            for key in cast(inchikey, to=list)
+        ],
+        fetch=_inchikey2pubchem_name_id,
+        namespace="inchikey2pubchem",
+        chunksize=chunksize,
+        cache_dir=cache_dir,
+        default_factory=lambda: {
+            "pubchem_id": None,
+            "pubchem_name": None,
+        },
+    )
 
 
-@Converter(requires="pubchem_id", provides="smiles", skip_cache=True, cost=10)
+@Converter(
+    requires="pubchem_id",
+    provides="smiles",
+    skip_cache=True,
+    cost=10,
+)
 def _pubchem2smiles(
     pubchem_id: StrOrIterable,
     chunksize: int = 16,
     cache_dir: str | None = None,
-    **kwargs
+    **kwargs,
 ) -> list[str | None]:
-    ids = [
-        _clean_cid(cid)
-        for cid in cast(pubchem_id, to=list)
-    ]
 
-    results = [None for _ in ids]
-
-    # only look up real keys, but keep results aligned with the input
-    valid = [(i, key) for i, key in enumerate(ids) if key is not None]
-    for chunk in batched(valid, chunksize):
-        found = _pubchem_smiles_lookup(
-            ",".join(_clean_cid(key) for _, key in chunk),
-            cache_dir=cache_dir,
-        )
-        for (i, _), val in zip(chunk, found, strict=True):
-            results[i] = val
-    return results
+    return cached_batch_lookup(
+        values=[
+            _clean_cid(cid)
+            for cid in cast(pubchem_id, to=list)
+        ],
+        fetch=_pubchem_smiles_lookup,
+        namespace="pubchem2smiles",
+        chunksize=chunksize,
+        cache_dir=cache_dir,
+    )
 
 
-@Converter(requires="pubchem_id", provides="chembl_id", skip_cache=True, cost=10)
+@Converter(
+    requires="pubchem_id",
+    provides="chembl_id",
+    skip_cache=True,
+    cost=10,
+)
 def _pubchem2chembl(
     pubchem_id: StrOrIterable,
     chunksize: int = 16,
     cache_dir: str | None = None,
-    **kwargs
+    **kwargs,
 ) -> list[str | None]:
-    import requests
 
-    ids = [
-        _clean_cid(cid)
-        for cid in cast(pubchem_id, to=list)
-    ]
-
-    results = [None for _ in ids]
-
-    # only look up real keys, but keep results aligned with the input
-    valid = [(i, key) for i, key in enumerate(ids) if key is not None]
-    for chunk in batched(valid, chunksize):
-        query = ",".join(key for _, key in chunk)
-        try:
-            found = _lookup_chembl_from_pubchem(
-                query,
-                cache_dir=cache_dir,
-            )
-        except requests.exceptions.RequestException as e:
-            print_err(
-                f"[WARN] ChEMBL lookup failed "
-                f"for {query}: {e}"
-            )
-            continue
-        for (i, _), val in zip(chunk, found, strict=True):
-            results[i] = val
-    return results
+    return cached_batch_lookup(
+        values=[
+            _clean_cid(cid)
+            for cid in cast(pubchem_id, to=list)
+        ],
+        fetch=_lookup_chembl_from_pubchem,
+        namespace="pubchem2chembl",
+        chunksize=chunksize,
+        cache_dir=cache_dir,
+        continue_on_error=True,
+    )
 
 
-@Converter(requires="chembl_id", provides="smiles", skip_cache=True, cost=20)
+@Converter(
+    requires="chembl_id",
+    provides="smiles",
+    skip_cache=True,
+    cost=20,
+)
 def _chembl2smiles(
     chembl: StrOrIterable,
     chunksize: int = 16,
-    cache_dir: str | None = None
+    cache_dir: str | None = None,
 ) -> list[str | None]:
-    ids = cast(chembl, to=list)
-    results = [None for _ in ids]
-    # only look up real keys, but keep results aligned with the input
-    valid = [(i, key) for i, key in enumerate(ids) if key is not None]
-    for chunk in batched(valid, chunksize):
-        found = _lookup_chembl_smiles(
-            ",".join(str(key) for _, key in chunk),
-            cache_dir=cache_dir,
-        )
-        for (i, _), val in zip(chunk, found, strict=True):
-            results[i] = val
-    return results
+
+    return cached_batch_lookup(
+        values=[
+            str(key) if key is not None else None
+            for key in cast(chembl, to=list)
+        ],
+        fetch=_lookup_chembl_smiles,
+        namespace="chembl2smiles",
+        chunksize=chunksize,
+        cache_dir=cache_dir,
+    )
 
 
 @Converter(requires=("pubchem_id", "pubchem_name"), provides="pubchem_id", skip_cache=True, cost=10)

@@ -29,6 +29,7 @@ def api_get(
     skip_cache: bool = False,
     allow_error: bool = False,
     method: str = "GET",
+    post_form: bool = False,
     timeout: tuple[float] | None = None,
     absent_codes: frozenset[int] = frozenset({404})
 ) -> Callable[[str | None, dict | None], None]:
@@ -73,7 +74,11 @@ def api_get(
             "method": http_method,
             "headers": headers,
             "timeout": (5., 30.) if timeout is None else timeout,
-            ("params" if http_method == "GET" else "json"): params,
+            (
+                "params" if http_method == "GET"
+                else "data" if post_form
+                else "json"
+            ): params,
         }
         try:
             r = requests.request(**request_kwargs)
@@ -92,7 +97,7 @@ def api_get(
                 504,
             }
             error = None
-            if not quiet:
+            if not quiet and _try > 0:
                 print_err(f"[INFO] ({_try + 1} / {max_tries}) Tried '{r.url}'... {r.status_code}", end="")
             if not retry:
                 if not (allow_error and r.status_code in absent_codes):
@@ -121,7 +126,7 @@ def api_get(
                     wait * 2.,
                 )
             if not quiet:
-                print_err(f"[INFO] ({next_try} / {max_tries}) Tried '{r.url}' unsuccessfully, waiting {wait:.1f} s", end=" ")
+                print_err(f"[INFO] ({next_try} / {max_tries}) Tried '{url}' unsuccessfully, waiting {next_wait:.1f} s")
             time.sleep(next_wait)
             return api_call(
                 query=query, 
@@ -140,7 +145,8 @@ def api_get(
     api_call.__name__ = f"{f.__name__}_api_call"
     api_call.__qualname__ = f"{f.__qualname__}_api_call"
 
-
+    
+    @cache
     def cached_call(runtime_cache_dir):
         if cache_subdir is not None:
             runtime_cache_dir = os.path.join(
