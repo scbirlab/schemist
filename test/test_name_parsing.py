@@ -1,6 +1,6 @@
 import pytest
 
-from schemist.converting.utils import _normalize_name
+from schemist.converting.utils import _normalize_name, _strip_counterions
 
 
 @pytest.mark.parametrize(
