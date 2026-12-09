@@ -34,7 +34,11 @@ from .rest_lookup import (
     _name2opsin_smiles as _opsin_name2smiles_lookup,
     _chembl2smiles as _lookup_chembl_smiles
 )
-from .utils import _strip_counterions, _strip_stereo
+from .utils import (
+    _normalize_name,
+    _strip_counterions,
+    _strip_stereo,
+)
 
 CONVERTER_REGISTRY: dict[tuple[str, ...], Callable] = {}
 CONVERTER_COSTS: dict[tuple[str, ...], int] = {}
@@ -322,7 +326,7 @@ def _lookup_name_smiles(
     quoted = quote(name, safe="")
     fns = (
         # _cactus_name2smiles_lookup,  # sometimes inaccurate
-        (_pubchem_name2smiles_lookup, quoted),
+        (_pubchem_name2smiles_lookup, name),
         (_chembl_name2smiles_lookup, name),  # slower, and often 500s without cache
         (_opsin_name2smiles_lookup, quoted),
     )
@@ -347,11 +351,12 @@ def _name_candidates(
     name: str,
     mode: str = "exact",
 ) -> list[str]:
-    """Generate candidate names in decreasing order of specificity."""
+    """Generate candidates in decreasing structural specificity."""
 
     _validate_name_mode(mode)
 
-    name = name.strip()
+    name = _normalize_name(name)
+
     if not name:
         return []
 
@@ -370,7 +375,8 @@ def _name_candidates(
         ))
 
     return list(dict.fromkeys(
-        candidate for candidate in candidates if candidate
+        candidate for candidate in candidates
+        if candidate
     ))
 
 

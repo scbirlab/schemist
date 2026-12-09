@@ -129,18 +129,29 @@ def _lookup_chembl_from_pubchem(
 
 
 @api_get(
-    url="https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/name/{query}/property/IsomericSMILES,Title/json",
+    url="https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/name/property/IsomericSMILES,Title/json",
+    query_key="name",
+    method="POST",
+    post_form=True,
     allow_error=True,
 )
 def _pubchem_name2smiles(
-    query, 
-    r: Response
+    query,
+    r: Response,
 ) -> str | None:
+
+    if r.status_code == 404:
+        return None
+
     j = r.json()
-    if not "Fault" in j:    
-        compounds = j["PropertyTable"]["Properties"]
-        if len(compounds) > 0:
-            return compounds[0].get('SMILES')
+
+    if "Fault" in j:
+        return None
+
+    compounds = j["PropertyTable"]["Properties"]
+    if compounds:
+        return compounds[0].get("SMILES")
+
     return None
 
 
@@ -259,14 +270,17 @@ def _name2cactus_smiles(
 @api_get(
     url="https://www.ebi.ac.uk/opsin/ws/{query}.smi",
     allow_error=True,
+    absent_codes=frozenset({400, 404}),
 )
 def _name2opsin_smiles(
     query,
     r: Response
 ):
-    if r.status_code in {500, 404}:
+    if r.status_code in {400, 404}:
         return None
-    t = r.text
-    if t.startswith("OPSIN has failed to process the following request"):
+    t = r.text.strip()
+    if not text or text.startswith(
+        "OPSIN has failed to process"
+    ):
         return None
-    return r.text.splitlines()[0]
+    return t.splitlines()[0]

@@ -29,6 +29,7 @@ def api_get(
     skip_cache: bool = False,
     allow_error: bool = False,
     method: str = "GET",
+    post_form: bool = False,
     timeout: tuple[float] | None = None,
     absent_codes: frozenset[int] = frozenset({404})
 ) -> Callable[[str | None, dict | None], None]:
@@ -73,7 +74,11 @@ def api_get(
             "method": http_method,
             "headers": headers,
             "timeout": (5., 30.) if timeout is None else timeout,
-            ("params" if http_method == "GET" else "json"): params,
+            (
+                "params" if http_method == "GET"
+                else "data" if post_form
+                else "json"
+            ): params,
         }
         try:
             r = requests.request(**request_kwargs)
@@ -121,7 +126,7 @@ def api_get(
                     wait * 2.,
                 )
             if not quiet:
-                print_err(f"[INFO] ({next_try} / {max_tries}) Tried '{r.url}' unsuccessfully, waiting {next_wait:.1f} s")
+                print_err(f"[INFO] ({next_try} / {max_tries}) Tried '{url}' unsuccessfully, waiting {next_wait:.1f} s")
             time.sleep(next_wait)
             return api_call(
                 query=query, 

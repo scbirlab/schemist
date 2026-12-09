@@ -44,6 +44,57 @@ _STEREO_PREFIX = (
     r"rac(?:emic)?|cis|trans|"
     rf"{_ROTATION_DESCRIPTOR})-\s*"
 )
+_FORMULATION_RE = r"""
+\s*\(
+    \s*
+    \d+(?:\.\d+)?\s*
+    (?:
+        % (?:\s*[wv]\s*/\s*[wv])?
+        |
+        (?:nM|uM|µM|μM|mM|M)
+        |
+        (?:ng|ug|µg|μg|mg|g)
+        \s*/\s*(?:ml|l)
+    )
+    (?:\s+in\s+[^()]+)?
+    \s*
+\)\s*$
+"""
+
+_RACEMATE_DESCRIPTOR = (
+    r"(?:\+\s*/?\s*[-−]|±|rac(?:emic)?)"
+)
+
+@cache
+def _racemate_re(p=_RACEMATE_DESCRIPTOR):
+    return re.compile(
+        rf"\(\s*{_RACEMATE_DESCRIPTOR}\s*\)\s*-?"
+        rf"|^{_RACEMATE_DESCRIPTOR}-\s*",
+        flags=re.IGNORECASE,
+    )
+
+
+@lru_cache(maxsize=1_000)
+def _strip_racemate(name: str) -> str:
+    if not name:
+        return ""
+
+    name = _racemate_re().sub(" ", name)
+
+    return re.sub(r"\s+", " ", name).strip()
+
+
+@cache
+def _formulation_re(p=_FORMULATION_RE):
+    return re.compile(p, flags=re.IGNORECASE | re.VERBOSE)
+
+
+@lru_cache(maxsize=1_000)
+def _strip_formulation(name: str) -> str:
+    if not name:
+        return ""
+
+    return _formulation_re().sub("", name).strip()
 
 @cache
 def _stereo_re(
@@ -109,3 +160,22 @@ def _strip_counterions(name: str) -> str:
 @lru_cache(maxsize=1_000)
 def parent_name(name: str) -> str:
     return _strip_stereo(_strip_counterions(name))
+
+@lru_cache(maxsize=1_000)
+def _normalize_name(name: str) -> str:
+    """Remove annotations unrelated to individual molecular identity."""
+
+    if not name:
+        return ""
+
+    name = re.sub(r"\s+", " ", name).strip()
+
+    while True:
+        normalized = _strip_formulation(
+            _strip_racemate(name)
+        )
+
+        if normalized == name:
+            return normalized
+
+        name = normalized
