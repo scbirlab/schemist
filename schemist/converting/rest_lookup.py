@@ -279,7 +279,7 @@ def _name2opsin_smiles(
     if r.status_code in {400, 404}:
         return None
     t = r.text.strip()
-    if not text or text.startswith(
+    if not t or t.startswith(
         "OPSIN has failed to process"
     ):
         return None
