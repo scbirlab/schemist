@@ -1,6 +1,6 @@
 [project]
 name = "schemist"
-version = "0.1.11"
+version = "0.1.12"
 authors = [
   { name="Eachan Johnson", email="eachan.johnson@crick.ac.uk" },
 ]
@@ -40,8 +40,9 @@ dependencies = [
 
 [project.optional-dependencies]
 protonate = ["dimorphite_dl>=2.1"]
+chembl = ["chembl_structure_pipeline>=1.0"]
 dev = [
-  "schemist[protonate]", 
+  "schemist[protonate,chembl]", 
   "pytest",
   "pytest-rerunfailures",
   "flake8",

@@ -18,7 +18,12 @@ if TYPE_CHECKING:
 else:
     Mol = Any
 
-from ..cleaning import clean_mol, sanitize_smiles_to_mol, DEFAULT_PH
+from ..cleaning import (
+    clean_mol,
+    sanitize_smiles_to_mol,
+    _resolve_standardization,
+    DEFAULT_PH
+)
 from ..typing import StrOrIterable, OptionalStrOrIterable, OptionalMol, OptionalMolOrIterable, MolOrIterable
 from .caching import cached_batch_lookup
 from .rest_lookup import (
@@ -799,15 +804,16 @@ def _mol2x(
 
 def convert_string_representation(
     strings: StrOrIterable,
-    input_representation: str = "smiles", 
-    output_representation: StrOrIterable = "smiles", 
+    input_representation: str = "smiles",
+    output_representation: StrOrIterable = "smiles",
     skip_desalt: bool = False,
     return_all_fragments: bool = False,
     keep_H: bool = False,
     protonate: bool = False,
     protonation_pH: float = DEFAULT_PH,
     return_batch: bool = False,
-    **kwargs
+    standardization: str | None = None,
+    **kwargs,
 ) -> OptionalStrOrIterable | dict[str, OptionalStrOrIterable]:
     
     r"""Convert between string representations of chemical structures.
@@ -830,6 +836,10 @@ def convert_string_representation(
     return_all_fragments : bool, optional
         Also return the removed fragments as dot-separated SMILES under the key
         ``"smiles_salt"``. Forces dictionary output. Default: ``False``.
+    standardization: ["none", "fragment", "chembl"]
+        Whether to apply ChEMBL parent resolution (requires chembl_structure_pipeline package), 
+        schemist's desalting (without neutralisation etc), or no normalizaiton. Passed to 
+        :func:`schemist.cleaning.clean_mol`.
     return_batch : bool, optional
         Always return one result per input as a list, including
         singleton batches. For dictionary output, each value is
@@ -865,6 +875,12 @@ def convert_string_representation(
     {'smiles': [None, 'CCO'], 'smiles_salt': [None, None]}
 
     """
+    standardization = _resolve_standardization(
+        standardization,
+        skip_desalt=skip_desalt,
+        protonate=protonate,
+        return_all_fragments=return_all_fragments,
+    )
     if input_representation.casefold() == "name":
         _validate_name_mode(kwargs.get("mode", "exact"))
 
@@ -878,7 +894,7 @@ def convert_string_representation(
     groups = [
         clean_mol(
             mol,
-            skip_desalt=skip_desalt,
+            standardization=standardization,
             keep_H=keep_H,
             protonate=protonate,
             protonation_pH=protonation_pH,

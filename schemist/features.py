@@ -52,18 +52,43 @@ def _feature_matrix(f: Callable[[...], DataFrame]) -> Callable[[...], DataFrame 
 
 
 def _get_descriptastorus_features(
-    smiles: Iterable[str], 
-    generator: str = "RDKit2DHistogramNormalized"
-) -> DataFrame | tuple[NDArray, list[str]]:
+    smiles: Iterable[str],
+    generator: str = "RDKit2DHistogramNormalized",
+) -> tuple[NDArray, list[str]]:
     from descriptastorus.descriptors import MakeGenerator
-    generator = MakeGenerator((generator, ))
+
+    generator = MakeGenerator((generator,))
+    columns = [col for col, _ in generator.GetColumns()]
+
     smiles = cast(clean_smiles(smiles), to=list)
     mols = cast(_smiles2mol(smiles), to=list)
-    features = generator.processMols(
-        mols, 
-        smiles,
+
+    valid_indices = [
+        i
+        for i, mol in enumerate(mols)
+        if mol is not None
+    ]
+
+    # First column is the validity indicator.
+    features = np.full(
+        (len(smiles), len(columns)),
+        np.nan,
+        dtype=float,
     )
-    return np.stack(features, axis=0), [col for col, _ in generator.GetColumns()]
+    features[:, 0] = 0.
+
+    if valid_indices:
+        results = generator.processMols(
+            [mols[i] for i in valid_indices],
+            [smiles[i] for i in valid_indices],
+        )
+
+        features[valid_indices] = np.asarray(
+            results,
+            dtype=float,
+        )
+
+    return features, columns
 
 
 @_feature_matrix
@@ -550,8 +575,8 @@ def calculate_fingerprints(
     [['80;294;1057;1344'], ['80;222;294;473;794;807;1057;1277']]
     >>> sum(validity)  # doctest: +NORMALIZE_WHITESPACE
     2
-    >>> np.sum(calculate_fingerprints(strings=['CCC', 'CCCO'], on_bits=False)[0], axis=-1)
-    array([4, 8])
+    >>> np.sum(calculate_fingerprints(strings=['CCC', 'CCCO'], on_bits=False)[0], axis=-1).tolist()
+    [4, 8]
     >>> calculate_fingerprints(strings=['CCC', 'CCCO'], return_dataframe=True).meta_feature_valid
     CCC     True
     CCCO    True
@@ -581,31 +606,49 @@ def calculate_fingerprints(
         ).size
     strings = cast(strings, to=list)
     mols = (_smiles2mol(s) for s in strings)
-    fp_strings = (_fast_fingerprint(fp_generator, mol, to_np=on_bits) 
-                  for mol in mols)
+    fp_strings = [
+        _fast_fingerprint(
+            fp_generator,
+            mol,
+            to_np=on_bits,
+        )
+        if mol is not None
+        else None
+        for mol in mols
+    ]
+
+    validity = [
+        fp is not None
+        for fp in fp_strings
+    ]
 
     if on_bits:
+        feature_matrix = np.asarray(
+            [
+                [
+                    ";".join(
+                        map(str, np.flatnonzero(fp))
+                    )
+                    if fp is not None
+                    else ""
+                ]
+                for fp in fp_strings
+            ],
+            dtype=str,
+        ).reshape(-1, 1)
 
-        fingerprints = (
-            map(str, np.flatnonzero(fp_string).tolist()) 
-            for fp_string in fp_strings
-        )
-        fingerprints = [[';'.join(fp)] for fp in fingerprints]
-        validity = [len(fp[0]) > 0 for fp in fingerprints]
-    
     else:
-        
-        fingerprints = [
-            np.array([
-                int(digit) for digit in fp_string
-            ]) 
-            if fp_string is not None 
-            else np.zeros((fp_size, ))
-            for fp_string in fp_strings
-        ]
-        validity = [np.all(fp >= 0) for fp in fingerprints]
-        
-    feature_matrix = np.stack(fingerprints, axis=0)
+        feature_matrix = np.zeros(
+            (len(fp_strings), fp_size),
+            dtype=np.uint8,
+        )
+
+        for i, fp in enumerate(fp_strings):
+            if fp is not None:
+                feature_matrix[i] = [
+                    int(digit)
+                    for digit in fp
+                ]
 
     if return_dataframe:
         if feature_matrix.ndim == 1:  # on_bits only

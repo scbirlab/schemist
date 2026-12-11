@@ -13,15 +13,13 @@ from carabiner.random import sample_iter
 from rdkit.Chem import Mol, rdChemReactions
 import numpy as np
 
-from .converting import (_x2mol, _mol2x,
-                         _convert_input_to_smiles)
+from .converting import (
+    _x2mol, 
+    _mol2x,
+    _convert_input_to_smiles
+)
+from .constants import AA, REACTIONS
 
-AA = tuple('GALVITSMCPFYWHKRDENQ')
-dAA = tuple(aa.casefold() for aa in AA)
-
-REACTIONS = {'N_to_C_cyclization': '([N;H1:5][C:1][C:2](=[O:6])[O:3].[N;H2:4][C:7][C:8](=[O:9])[N;H1:10])>>[N;H1:5][C:1][C:2](=[O:6])[N;H1:4][C:7][C:8](=[O:9])[N;H1:10].[O;H2:3]',
-             'cysteine_to_chloroacetyl_cyclization': '([N;H1:5][C:2](=[O:6])[C:1][Cl:3].[S;H1:4][C;H2:7][C:8])>>[N;H1:5][C:2](=[O:6])[C:1][S:4][C;H2:7][C:8]',
-             'cysteine_to_N_cyclization':'([N;H1:5][C:2](=[O:6])[C:1][N;H2:3].[S;H1:4][C;H2:7][C:8])>>[N;H1:5][C:2](=[O:6])[C:1][S:4][C;H2:7][C:8].[N;H3:3]'}
 
 def _get_alphabet(alphabet: Optional[Iterable[str]] = None,
                   d_aa_only: bool = False,
