@@ -311,7 +311,9 @@ def _split(args: Namespace) -> None:
 
 @clicommand(message="Collating files with the following parameters")
 def _collate(args: Namespace) -> None:
+    
     from .collating import collate_inventory, deduplicate_file
+    from .io import _mutate_df_stream
     
     root_dir = args.data_dir or '.'
     
@@ -358,8 +360,8 @@ def _dedup(args: Namespace) -> None:
 @clicommand(message="Enumerating peptides with the following parameters")
 def _enum(args: Namespace) -> None:
 
-    from .tables import _peptide_table, reactor
     from .io import _mutate_df_stream
+    from .tables import _peptide_table, converter
     
     tables = _peptide_table(max_length=args.max_length,
                             min_length=args.min_length,
@@ -406,6 +408,9 @@ def _enum(args: Namespace) -> None:
 
 @clicommand(message="Reacting peptides with the following parameters")
 def _react(args: Namespace) -> None:
+
+    from .io import _mutate_df_stream
+    from .tables import reactor
 
     error_tallies = _mutate_df_stream(input_file=args.input, 
                                       output_file=args.output, 
