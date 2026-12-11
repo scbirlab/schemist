@@ -23,11 +23,17 @@ jobs:
       - uses: actions/setup-python@v4
         with:
           python-version: '3.14'
+          cache: pip
+          cache-dependency-path: pyproject.toml
 
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -e .[dev]
+          python -m pip install pytest-cov
+          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+          python -m pip install -e '.[dev]'
+          python -m pip check
+          python -c "from chembl_structure_pipeline import standardizer"
 
       - name: Integration tests
         run: |

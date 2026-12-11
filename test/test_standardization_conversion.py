@@ -427,3 +427,44 @@ def test_name_lookup_cache_isolation(
             expected[mode]
         )
     
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"standardization": "unknown"},
+        {
+            "standardization": "fragment",
+            "skip_desalt": True,
+        },
+        {
+            "standardization": "chembl",
+            "skip_desalt": True,
+        },
+        {
+            "standardization": "chembl",
+            "protonate": True,
+        },
+        {
+            "standardization": "chembl",
+            "return_all_fragments": True,
+        },
+    ],
+)
+@pytest.mark.parametrize(
+    "inputs",
+    [
+        "CN.Cl",
+        ["CN.Cl", "CCO"],
+        [],
+    ],
+    ids=["scalar", "batch", "empty"],
+)
+def test_invalid_standardization_configuration(
+    inputs,
+    kwargs,
+):
+    with pytest.raises(ValueError):
+        convert_string_representation(
+            inputs,
+            **kwargs,
+        )

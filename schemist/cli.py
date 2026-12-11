@@ -9,7 +9,7 @@ import os
 import sys
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 
-from carabiner import pprint_dict, print_err
+from carabiner import pprint_dict, print_err, upper_and_lower
 from carabiner.cliutils import clicommand, CLIOption, CLICommand, CLIApp
 from carabiner.itertools import tenumerate
 from carabiner.pd import get_formats, write_stream
@@ -22,18 +22,7 @@ from .converting import (
     _format_conversion_path
 )
 from .cleaning import DEFAULT_PH, STANDARDIZATION_MODES
-from .generating import AA, REACTIONS
-from .io import _mutate_df_stream
-from .tables import (
-    converter, 
-    cleaner, 
-    featurizer, 
-    assign_groups, 
-    _assign_splits, 
-    splitter, 
-    _peptide_table, 
-    reactor,
-)
+from .constants import AA, REACTIONS
 from .splitting import _SPLITTERS, _GROUPED_SPLITTERS
 
 
@@ -89,6 +78,8 @@ def _sum_tally(
 
 @clicommand(message="Cleaning file with the following parameters")
 def _clean(args: Namespace) -> None:
+    from .tables import cleaner
+    from .io import _mutate_df_stream
 
     if args.salt_column and args.standardization == "chembl":
         raise ValueError(f"Cannot use salt column with ChEMBL parent resolution.")
@@ -149,6 +140,9 @@ def _report_conversion_paths(
 
 @clicommand(message="Converting between string representations with the following parameters")
 def _convert(args: Namespace) -> None:
+
+    from .tables import converter
+    from .io import _mutate_df_stream
 
     if args.salt_column and args.standardization == "chembl":
         raise ValueError(f"Cannot use salt column with ChEMBL parent resolution.")
@@ -220,6 +214,8 @@ def _int_or_auto(x: str):
 
 @clicommand(message="Adding features to files with the following parameters")
 def _featurize(args: Namespace) -> None:
+    from .tables import featurizer
+    from .io import _mutate_df_stream
     
     error_tallies = _mutate_df_stream(
         input_file=args.input, 
@@ -249,6 +245,9 @@ def _featurize(args: Namespace) -> None:
 @clicommand(message="Splitting table with the following parameters")
 def _split(args: Namespace) -> None:
     
+    from .tables import assign_groups, _assign_splits, splitter
+    from .io import _mutate_df_stream
+
     split_type = args.type.casefold()
 
     if split_type in _GROUPED_SPLITTERS:
@@ -358,6 +357,9 @@ def _dedup(args: Namespace) -> None:
 
 @clicommand(message="Enumerating peptides with the following parameters")
 def _enum(args: Namespace) -> None:
+
+    from .tables import _peptide_table, reactor
+    from .io import _mutate_df_stream
     
     tables = _peptide_table(max_length=args.max_length,
                             min_length=args.min_length,
@@ -474,7 +476,7 @@ def main() -> None:
     formatting = CLIOption('--format', '-f', 
                            type=str,
                            default=None,
-                           choices=get_formats(),
+                           choices=upper_and_lower(get_formats()),
                            help='Override file extensions for input and output. '
                                 'Default: infer from file extension.')
 

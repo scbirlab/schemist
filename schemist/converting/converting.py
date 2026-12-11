@@ -18,7 +18,12 @@ if TYPE_CHECKING:
 else:
     Mol = Any
 
-from ..cleaning import clean_mol, sanitize_smiles_to_mol, DEFAULT_PH
+from ..cleaning import (
+    clean_mol,
+    sanitize_smiles_to_mol,
+    _resolve_standardization,
+    DEFAULT_PH
+)
 from ..typing import StrOrIterable, OptionalStrOrIterable, OptionalMol, OptionalMolOrIterable, MolOrIterable
 from .caching import cached_batch_lookup
 from .rest_lookup import (
@@ -799,16 +804,16 @@ def _mol2x(
 
 def convert_string_representation(
     strings: StrOrIterable,
-    input_representation: str = "smiles", 
-    output_representation: StrOrIterable = "smiles", 
+    input_representation: str = "smiles",
+    output_representation: StrOrIterable = "smiles",
     skip_desalt: bool = False,
     return_all_fragments: bool = False,
     keep_H: bool = False,
     protonate: bool = False,
     protonation_pH: float = DEFAULT_PH,
-    standardization: str = "none",
     return_batch: bool = False,
-    **kwargs
+    standardization: str | None = None,
+    **kwargs,
 ) -> OptionalStrOrIterable | dict[str, OptionalStrOrIterable]:
     
     r"""Convert between string representations of chemical structures.
@@ -870,6 +875,12 @@ def convert_string_representation(
     {'smiles': [None, 'CCO'], 'smiles_salt': [None, None]}
 
     """
+    standardization = _resolve_standardization(
+        standardization,
+        skip_desalt=skip_desalt,
+        protonate=protonate,
+        return_all_fragments=return_all_fragments,
+    )
     if input_representation.casefold() == "name":
         _validate_name_mode(kwargs.get("mode", "exact"))
 
@@ -883,11 +894,10 @@ def convert_string_representation(
     groups = [
         clean_mol(
             mol,
-            skip_desalt=skip_desalt,
+            standardization=standardization,
             keep_H=keep_H,
             protonate=protonate,
             protonation_pH=protonation_pH,
-            standardization=standardization,
         )
         for mol in mols
     ]

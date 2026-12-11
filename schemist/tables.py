@@ -18,9 +18,6 @@ else:
 
 from .cleaning import clean_smiles, clean_selfies, DEFAULT_PH
 from .converting import convert_string_representation
-from .features import calculate_feature
-from .generating import sample_peptides_in_length_range, react
-from .splitting import split
 from .typing import DataSplits, OptionalStrOrIterable, StrOrIterable
 
 
@@ -57,9 +54,9 @@ def _get_error_tally(
 
 def converter(
     df: DataFrame,
-    column: str = 'smiles',
-    input_representation: str = 'smiles',
-    output_representation: StrOrIterable = 'smiles',
+    column: str = "smiles",
+    input_representation: str = "smiles",
+    output_representation: StrOrIterable = "smiles",
     prefix: str | None = None,
     options: Mapping[str, ...] | None = None,
     skip_desalt: bool = False,
@@ -67,8 +64,8 @@ def converter(
     keep_H: bool = False,
     protonate: bool = False,
     protonation_pH: float = DEFAULT_PH,
-    standardization: str = "none",
-    cache_dir: str | None = None
+    cache_dir: str | None = None,
+    standardization: str | None = None
 ) -> tuple[dict[str, int], DataFrame]:
     
     """Convert a column of chemical structures to other representations.
@@ -133,15 +130,15 @@ def converter(
 
 def cleaner(
     df: DataFrame,
-    column: str = 'smiles',
-    input_representation: str = 'smiles',
+    column: str = "smiles",
+    input_representation: str = "smiles",
     prefix: str | None = None,
     skip_desalt: bool = False,
     return_all_fragments: bool = False,
     keep_H: bool = False,
     protonate: bool = False,
     protonation_pH: float = DEFAULT_PH,
-    standardization: str = "none"
+    standardization: str | None = None
 ) -> tuple[dict[str, int], DataFrame]:
     
     """Clean a column of chemical structures.
@@ -231,6 +228,7 @@ def featurizer(
 
     """
     from pandas import Index, concat
+    from .features import calculate_feature
 
     if ids is None:
         ids = df.columns.tolist()
@@ -255,7 +253,15 @@ def featurizer(
         )
     feature_df.index = Index(strings, name=column)
 
-    return _get_error_tally(feature_df, 'meta_feature_valid_' + feature_type), feature_df
+    validity_column = f"meta_feature_valid_{feature_type}"
+
+    errors = {
+        validity_column: int(
+            (~feature_df[validity_column].fillna(False).astype(bool)).sum()
+        )
+    }
+
+    return errors, feature_df
 
 
 def assign_groups(df: DataFrame, 
@@ -297,6 +303,7 @@ def splitter(df: DataFrame,
     """
     
     """
+    from .splitting import split
     
     split_idx = split(split_type=split_type,
                       strings=_get_column_values(df, column), 
@@ -315,6 +322,7 @@ def reactor(df: DataFrame,
     """
     
     """
+    from .generating import react
 
     prefix = prefix or ''
     
@@ -342,6 +350,7 @@ def _peptide_table(max_length: int,
                    generator: bool = False, 
                    batch_size: int = 1000,
                    *args, **kwargs) -> DataFrame | Iterable:
+    from .generating import sample_peptides_in_length_range
     
     min_length = min_length or max_length
 

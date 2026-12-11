@@ -192,14 +192,20 @@ def test_chembl_preserves_permanent_charge(
         standardization="chembl",
     )
 
-    assert result == canonical_smiles(
-        "C[N+](C)(C)CCO"
-    )
+    assert result == canonical_smiles(smiles)
 
-    assert Chem.GetFormalCharge(
-        Chem.MolFromSmiles(result)
-    ) == 1
+    mol = Chem.MolFromSmiles(result)
 
+    nitrogen = [
+        atom
+        for atom in mol.GetAtoms()
+        if atom.GetAtomicNum() == 7
+    ]
+
+    assert len(nitrogen) == 1
+    assert nitrogen[0].GetFormalCharge() == 1
+
+    assert len(Chem.GetMolFrags(mol)) == 2
 
 # ---------------------------------------------------------
 # Isotopes
@@ -661,3 +667,71 @@ def test_chembl_dependency_is_optional(monkeypatch):
             "CN.Cl",
             standardization="chembl",
         )
+
+
+@pytest.mark.parametrize(
+    "standardization",
+    ["none", "fragment", "chembl"],
+)
+def test_standardization_removes_explicit_hydrogens(
+    standardization,
+    request,
+):
+    if standardization == "chembl":
+        request.getfixturevalue("chembl_standardizer")
+
+    mol = Chem.AddHs(
+        Chem.MolFromSmiles("CCO")
+    )
+
+    group = clean_mol(
+        mol,
+        standardization=standardization,
+        keep_H=False,
+    )
+
+    assert group is not None
+
+    assert group.parent.GetNumAtoms() == 3
+
+    assert all(
+        atom.GetAtomicNum() != 1
+        for atom in group.parent.GetAtoms()
+    )
+
+
+@pytest.mark.parametrize(
+    "standardization",
+    ["none", "fragment"],
+)
+def test_standardization_keeps_explicit_hydrogens(
+    standardization,
+):
+    mol = Chem.AddHs(
+        Chem.MolFromSmiles("CCO")
+    )
+
+    group = clean_mol(
+        mol,
+        standardization=standardization,
+        keep_H=True,
+    )
+
+    assert group is not None
+
+    assert group.parent.GetNumAtoms() == mol.GetNumAtoms()
+
+
+def test_skip_desalt_removes_explicit_hydrogens():
+    mol = Chem.AddHs(
+        Chem.MolFromSmiles("CCO.Cl")
+    )
+
+    group = clean_mol(
+        mol,
+        skip_desalt=True,
+    )
+
+    assert group is not None
+
+    assert Chem.MolToSmiles(group.parent) == "CCO.Cl"

@@ -14,7 +14,19 @@ import requests
 from requests import Response
 
 from .caching import CACHE_DIR, locked_cache
-from .. import app_name, __version__, __author__
+
+
+@cache
+def _api_headers() -> dict[str, str]:
+    from .. import app_name, __version__, __author__
+    return {
+        "User-Agent": f"{app_name}/{__version__}",
+        "From": (
+            metadata(app_name)["Author-email"]
+            .replace(__author__, "")
+            .strip()
+        ),
+    }
 
 
 @decorator_with_params
@@ -35,15 +47,6 @@ def api_get(
 ) -> Callable[[str | None, dict | None], None]:
     default_params = default_params or {}
     url0 = url
-
-    headers = {
-        "User-Agent": f"{app_name}/{__version__}",
-        "From": (
-            metadata(app_name)["Author-email"]
-            .replace(__author__, "")
-            .strip()
-        ),
-    }
 
     def api_call(
         query=None, 
@@ -72,7 +75,7 @@ def api_get(
         request_kwargs = {
             "url": url,
             "method": http_method,
-            "headers": headers,
+            "headers": _api_headers(),
             "timeout": (5., 30.) if timeout is None else timeout,
             (
                 "params" if http_method == "GET"
