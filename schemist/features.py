@@ -575,8 +575,8 @@ def calculate_fingerprints(
     [['80;294;1057;1344'], ['80;222;294;473;794;807;1057;1277']]
     >>> sum(validity)  # doctest: +NORMALIZE_WHITESPACE
     2
-    >>> np.sum(calculate_fingerprints(strings=['CCC', 'CCCO'], on_bits=False)[0], axis=-1)
-    array([4, 8])
+    >>> np.sum(calculate_fingerprints(strings=['CCC', 'CCCO'], on_bits=False)[0], axis=-1).tolist()
+    [4, 8]
     >>> calculate_fingerprints(strings=['CCC', 'CCCO'], return_dataframe=True).meta_feature_valid
     CCC     True
     CCCO    True
