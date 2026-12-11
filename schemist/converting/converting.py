@@ -806,6 +806,7 @@ def convert_string_representation(
     keep_H: bool = False,
     protonate: bool = False,
     protonation_pH: float = DEFAULT_PH,
+    standardization: str = "none",
     return_batch: bool = False,
     **kwargs
 ) -> OptionalStrOrIterable | dict[str, OptionalStrOrIterable]:
@@ -830,6 +831,10 @@ def convert_string_representation(
     return_all_fragments : bool, optional
         Also return the removed fragments as dot-separated SMILES under the key
         ``"smiles_salt"``. Forces dictionary output. Default: ``False``.
+    standardization: ["none", "fragment", "chembl"]
+        Whether to apply ChEMBL parent resolution (requires chembl_structure_pipeline package), 
+        schemist's desalting (without neutralisation etc), or no normalizaiton. Passed to 
+        :func:`schemist.cleaning.clean_mol`.
     return_batch : bool, optional
         Always return one result per input as a list, including
         singleton batches. For dictionary output, each value is
@@ -882,6 +887,7 @@ def convert_string_representation(
             keep_H=keep_H,
             protonate=protonate,
             protonation_pH=protonation_pH,
+            standardization=standardization,
         )
         for mol in mols
     ]

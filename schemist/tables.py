@@ -67,6 +67,7 @@ def converter(
     keep_H: bool = False,
     protonate: bool = False,
     protonation_pH: float = DEFAULT_PH,
+    standardization: str = "none",
     cache_dir: str | None = None
 ) -> tuple[dict[str, int], DataFrame]:
     
@@ -102,6 +103,7 @@ def converter(
         "keep_H": keep_H,
         "protonate": protonate,
         "protonation_pH": protonation_pH,
+        "standardization": standardization,
     }
     converters = convert_string_representation(
         column_values,
@@ -139,6 +141,7 @@ def cleaner(
     keep_H: bool = False,
     protonate: bool = False,
     protonation_pH: float = DEFAULT_PH,
+    standardization: str = "none"
 ) -> tuple[dict[str, int], DataFrame]:
     
     """Clean a column of chemical structures.
@@ -172,12 +175,19 @@ def cleaner(
                 keep_H=keep_H,
                 protonate=protonate,
                 protonation_pH=protonation_pH,
+                standardization=standardization,
             ),
             to=list,
         )
     elif input_representation.casefold() == 'selfies':
-        if skip_desalt or return_all_fragments or keep_H or protonate:
-            raise ValueError("Desalting, hydrogen and protonation options are only supported for SMILES.")
+        if any([
+            skip_desalt,
+            return_all_fragments,
+            keep_H,
+            protonate,
+            (standardization != "none" and standardization is not None),
+        ]):
+            raise ValueError("Desalting, hydrogen, protonation, and standardization options are only supported for SMILES.")
         cleaned = cast(clean_selfies(values), to=list)
     else:
         raise ValueError(f"Representation {input_representation} is not supported for cleaning.")

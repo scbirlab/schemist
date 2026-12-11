@@ -10,6 +10,7 @@ else:
     Mol = Any
 
 DEFAULT_PH: float = 7.4
+STANDARDIZATION_MODES: tuple[str, ...] = ("none", "fragment", "chembl")
 
 
 # @return_none_on_error
@@ -126,13 +127,56 @@ def _protonate_smiles(
     return states[0]
 
 
+def _chembl_parent_mol(mol: Mol) -> Mol:
+    from rdkit.Chem import SanitizeMol
+
+    try:
+        from chembl_structure_pipeline import standardizer
+    except ImportError as e:
+        raise ImportError(
+            "ChEMBL standardization requires "
+            "pip install 'schemist[chembl]'"
+        ) from e
+
+    standardized = standardizer.standardize_mol(mol)
+    parent, excluded = standardizer.get_parent_mol(standardized)
+
+    if excluded:
+        raise ValueError("Structure excluded by ChEMBL parent extraction.")
+
+    SanitizeMol(parent)
+    return parent
+
+
+def _resolve_standardization(
+    standardization: str | None = None,
+    skip_desalt: bool = False
+) -> str:
+
+    if standardization is None:
+        return "none" if skip_desalt else "fragment"
+
+    if standardization not in STANDARDIZATION_MODES:
+        raise ValueError(
+            f"Unknown standardization mode: {standardization}. Choose one of {STANDARDIZATION_MODES}"
+        )
+
+    if skip_desalt and standardization != "none":
+        raise ValueError(
+            f"Conflicting standardization and skip_desalt options: {skip_desalt=}, {standardization=}."
+        )
+
+    return standardization
+
+
 @_none_on_error
 def clean_mol(
     mol: Mol,
     skip_desalt: bool = False,
     keep_H: bool = False,
     protonate: bool = False,
-    protonation_pH: float = DEFAULT_PH
+    protonation_pH: float = DEFAULT_PH,
+    standardization: str = "none"
 ) -> MolGroup | None:
     """Desalt, remove explicit hydrogens and optionally protonate a sanitized molecule.
 
@@ -159,6 +203,9 @@ def clean_mol(
         Set the protonation state at ``protonation_pH``. Default: ``False``.
     protonation_pH : float, optional
         pH for ``protonate``. Default: 7.4.
+    standardization: ["none", "fragment", "chembl"]
+        Whether to apply ChEMBL parent resolution (requires chembl_structure_pipeline package), 
+        schemist's desalting (without neutralisation etc), or no normalizaiton.
 
     Returns
     =======
@@ -180,37 +227,46 @@ def clean_mol(
     True
 
     """
-    from rdkit.Chem import GetMolFrags, GetSymmSSSR, MolToSmiles, RemoveHs
-    from rdkit.Chem.MolStandardize import rdMolStandardize
-
-    if mol is None:
-        return None
-    if protonate:
-        keep_H = True
-
-    if skip_desalt:
+    if standardization == "none":
         parent, others = mol, []
-    else:
-        parent = rdMolStandardize.FragmentParent(mol, skipStandardize=True)
-        # FragmentParent returns a molecule without ring information, which
-        # ring-dependent outputs (scaffolds, TPSA, fingerprints) need.
-        parent.UpdatePropertyCache(strict=False)
-        GetSymmSSSR(parent)
-        parent_smiles = MolToSmiles(parent)
-        others = [
-            frag for frag in GetMolFrags(mol, asMols=True, sanitizeFrags=False)
-            if MolToSmiles(frag) != parent_smiles
-        ]
 
-    if not keep_H:
-        parent = RemoveHs(parent)
-        others = [RemoveHs(frag) for frag in others]
-    if protonate:
-        parent = sanitize_smiles_to_mol(
-            _protonate_smiles(MolToSmiles(parent), pH=protonation_pH)
-        )
-        if parent is None:
-            raise ValueError("Protonated SMILES could not be parsed.")
+    elif standardization == "chembl":
+        if protonate:
+            raise ValueError("Protonation is incompatible with ChEMBL parent resolution.")
+        parent, others = _chembl_parent_mol(mol), []
+
+    elif standardization == "fragment":
+        from rdkit.Chem import GetMolFrags, GetSymmSSSR, MolToSmiles, RemoveHs
+        from rdkit.Chem.MolStandardize import rdMolStandardize
+
+        if mol is None:
+            return None
+        if protonate:
+            keep_H = True
+
+        if skip_desalt:
+            parent, others = mol, []
+        else:
+            parent = rdMolStandardize.FragmentParent(mol, skipStandardize=True)
+            # FragmentParent returns a molecule without ring information, which
+            # ring-dependent outputs (scaffolds, TPSA, fingerprints) need.
+            parent.UpdatePropertyCache(strict=False)
+            GetSymmSSSR(parent)
+            parent_smiles = MolToSmiles(parent)
+            others = [
+                frag for frag in GetMolFrags(mol, asMols=True, sanitizeFrags=False)
+                if MolToSmiles(frag) != parent_smiles
+            ]
+
+        if not keep_H:
+            parent = RemoveHs(parent)
+            others = [RemoveHs(frag) for frag in others]
+        if protonate:
+            parent = sanitize_smiles_to_mol(
+                _protonate_smiles(MolToSmiles(parent), pH=protonation_pH)
+            )
+            if parent is None:
+                raise ValueError("Protonated SMILES could not be parsed.")
     return MolGroup(parent=parent, other=tuple(others))
 
 

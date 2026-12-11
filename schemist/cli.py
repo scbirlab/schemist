@@ -9,7 +9,7 @@ import os
 import sys
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 
-from carabiner import pprint_dict, upper_and_lower, print_err
+from carabiner import pprint_dict, print_err
 from carabiner.cliutils import clicommand, CLIOption, CLICommand, CLIApp
 from carabiner.itertools import tenumerate
 from carabiner.pd import get_formats, write_stream
@@ -21,7 +21,7 @@ from .converting import (
     _FROM_FUNCTIONS,
     _format_conversion_path
 )
-from .cleaning import DEFAULT_PH
+from .cleaning import DEFAULT_PH, STANDARDIZATION_MODES
 from .generating import AA, REACTIONS
 from .io import _mutate_df_stream
 from .tables import (
@@ -89,20 +89,28 @@ def _sum_tally(
 
 @clicommand(message="Cleaning file with the following parameters")
 def _clean(args: Namespace) -> None:
+
+    if args.salt_column and args.standardization == "chembl":
+        raise ValueError(f"Cannot use salt column with ChEMBL parent resolution.")
     
-    error_tallies = _mutate_df_stream(input_file=args.input, 
-                                      output_file=args.output, 
-                                      function=partial(cleaner, 
-                                                       column=args.column, 
-                                                       input_representation=args.representation, 
-                                                       prefix=args.prefix,
-                                                       skip_desalt=args.skip_desalt,
-                                                       return_all_fragments=args.salt_column,
-                                                       keep_H=args.keep_H,
-                                                       protonate=args.protonate,
-                                                       protonation_pH=args.pH),
-                                      file_format=args.format)
-    
+    error_tallies = _mutate_df_stream(
+        input_file=args.input, 
+        output_file=args.output, 
+        function=partial(
+            cleaner, 
+            column=args.column, 
+            input_representation=args.representation, 
+            prefix=args.prefix,
+            skip_desalt=args.skip_desalt,
+            return_all_fragments=args.salt_column,
+            keep_H=args.keep_H,
+            protonate=args.protonate,
+            protonation_pH=args.pH,
+            standardization=args.standardization,
+        ),
+        file_format=args.format,
+    )
+
     _sum_tally(error_tallies)
     
     return None
@@ -141,6 +149,9 @@ def _report_conversion_paths(
 
 @clicommand(message="Converting between string representations with the following parameters")
 def _convert(args: Namespace) -> None:
+
+    if args.salt_column and args.standardization == "chembl":
+        raise ValueError(f"Cannot use salt column with ChEMBL parent resolution.")
     
     options = _option_parser(args.options)
     _report_conversion_paths(
@@ -163,6 +174,7 @@ def _convert(args: Namespace) -> None:
         "keep_H": args.keep_H,
         "protonate": args.protonate,
         "protonation_pH": args.pH,
+        "standardization": args.standardization,
         "cache_dir": args.cache_dir,
     }
     
@@ -431,7 +443,7 @@ def main() -> None:
     representation = CLIOption('--representation', '-r', 
                        type=str,
                        default='SMILES',
-                       choices=upper_and_lower(_FROM_FUNCTIONS),
+                       choices=_FROM_FUNCTIONS,
                        help='Chemical representation to use for input. ')
     column = CLIOption('--column', '-c', 
                        default='smiles',
@@ -446,7 +458,7 @@ def main() -> None:
         type=str,
         default='SMILES',
         nargs='*',
-        choices=upper_and_lower(_TO_FUNCTIONS),
+        choices=_TO_FUNCTIONS,
         help='Format to convert to.',
     )
     options = CLIOption('--options', '-x', 
@@ -462,7 +474,7 @@ def main() -> None:
     formatting = CLIOption('--format', '-f', 
                            type=str,
                            default=None,
-                           choices=upper_and_lower(get_formats()),
+                           choices=get_formats(),
                            help='Override file extensions for input and output. '
                                 'Default: infer from file extension.')
 
@@ -544,12 +556,22 @@ def main() -> None:
         default=DEFAULT_PH,
         help='pH for --protonate.',
     )
+    standardization = CLIOption(
+        "--standardization",
+        type=str,
+        choices=STANDARDIZATION_MODES,
+        default=None,
+        help=(
+            "Molecular standardization policy. "
+            "Default: fragment."
+        ),
+    )
 
     ## split
     type_ = CLIOption('--type', '-t', 
                        type=str,
                        default='random',
-                       choices=upper_and_lower(_SPLITTERS),
+                       choices=_SPLITTERS,
                        help='Which split type to use.')
     train = CLIOption('--train', '-a', 
                        type=float,
@@ -663,11 +685,15 @@ def main() -> None:
                              default='N_to_C_cyclization',
                              help='Reaction(s) to apply.')
 
-    clean = CLICommand('clean', 
-                       description='Clean and normalize SMILES column of a table.',
-                       main=_clean,
-                       options=[output, formatting, inputs, representation, column, prefix,
-                                skip_desalt, salt_column, keep_H, protonate, pH])
+    clean = CLICommand(
+        'clean', 
+        description='Clean and normalize SMILES column of a table.',
+        main=_clean,
+        options=[
+            output, formatting, inputs, representation, column, prefix,
+            skip_desalt, salt_column, keep_H, protonate, pH, standardization,
+        ],
+    )
     convert = CLICommand(
         'convert', 
         description='Convert between string representations of chemical structures.',
@@ -682,7 +708,7 @@ def main() -> None:
             ),
             line_input,
             output, formatting, representation, column, prefix, to, options,
-            cache_dir, skip_desalt, salt_column, keep_H, protonate, pH,
+            cache_dir, skip_desalt, salt_column, keep_H, protonate, pH, standardization,
         ],
     )
     featurize = CLICommand(
